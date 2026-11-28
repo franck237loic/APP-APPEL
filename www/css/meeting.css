@@ -1,10 +1,10 @@
-﻿/**
+\00FEFF/**
  * ============================================
- *  MEETING CSS - STYLES SPÃ‰CIFIQUES AUX RÃ‰UNIONS
+ *  MEETING CSS - STYLES SP\0000C9CIFIQUES AUX R\0000C9UNIONS
  * ============================================
  *
  * Styles professionnels pour le module Meeting
- * InspirÃ© de Google Meet
+ * Inspir\0000E9 de Google Meet
  */
 
 /* ===== CONTENEURS DE VUE ===== */
@@ -74,7 +74,7 @@
   color: white;
 }
 
-/* ===== Ã‰CRAN DE PRÃ‰VISUALISATION ===== */
+/* ===== \0000C9CRAN DE PR\0000C9VISUALISATION ===== */
 .meeting-preview-view {
   display: flex;
   flex-direction: column;
@@ -231,7 +231,7 @@
   opacity: 0.5;
 }
 
-/* ===== Ã‰CRAN DE CRÃ‰ATION DE RÃ‰UNION ===== */
+/* ===== \0000C9CRAN DE CR\0000C9ATION DE R\0000C9UNION ===== */
 .view-container[class*="meeting-"] .meeting-type-btn {
   flex: 1;
   padding: 16px;
@@ -261,7 +261,7 @@
   background: #2a3942;
 }
 
-/* ===== LISTE DES RÃ‰UNIONS ===== */
+/* ===== LISTE DES R\0000C9UNIONS ===== */
 .view-container[class*="meeting-"] .meeting-card {
   background: #222d34;
   border-radius: 12px;
@@ -313,7 +313,7 @@
   margin-top: 12px;
 }
 
-/* ===== CHAT DE RÃ‰UNION ===== */
+/* ===== CHAT DE R\0000C9UNION ===== */
 body.meeting-ui-active .meeting-chat-panel {
   position: fixed;
   right: 0;
@@ -552,7 +552,7 @@ body.meeting-ui-active .meeting-participants-panel {
   color: #8696a0;
 }
 
-/* ===== RÃ‰ACTIONS ===== */
+/* ===== R\0000C9ACTIONS ===== */
 .view-container[class*="meeting-"] .reaction-overlay {
   position: fixed;
   bottom: 100px;
@@ -578,7 +578,7 @@ body.meeting-ui-active .meeting-participants-panel {
   }
 }
 
-/* ===== Ã‰TATS ===== */
+/* ===== \0000C9TATS ===== */
 .view-container[class*="meeting-"] .loading-spinner {
   width: 40px;
   height: 40px;
@@ -613,8 +613,8 @@ body.meeting-ui-active .meeting-participants-panel {
 }
 
 /* ===== RESPONSIVE ===== */
-/* NB : le sélecteur de conteneur a été déplacé à l'intérieur de la media
-   query — un @media précédé d'un sélecteur est ignoré par le parseur CSS. */
+/* NB : le s\0000E9lecteur de conteneur a \0000E9t\0000E9 d\0000E9plac\0000E9 \0000E0 l'int\0000E9rieur de la media
+   query \002014 un @media pr\0000E9c\0000E9d\0000E9 d'un s\0000E9lecteur est ignor\0000E9 par le parseur CSS. */
 @media (max-width: 768px) {
   .view-container[class*="meeting-"] .preview-video {
     max-width: 100%;
@@ -631,7 +631,7 @@ body.meeting-ui-active .meeting-participants-panel {
   }
 }
 
-/* ===== Ã‰CRAN DE RÃ‰UNION (Google Meet Style) ===== */
+/* ===== \0000C9CRAN DE R\0000C9UNION (Google Meet Style) ===== */
 .meeting-screen {
   position: fixed;
   top: 0;
@@ -752,7 +752,7 @@ body.meeting-ui-active .meeting-participants-panel {
   box-sizing: border-box;
 }
 
-/* Zone vidÃ©o plein Ã©cran */
+/* Zone vid\0000E9o plein \0000E9cran */
 .view-container[class*="meeting-"] .meeting-video-area {
   flex: 1;
   display: flex;
@@ -824,7 +824,7 @@ body.meeting-ui-active .meeting-participants-panel {
   transform: scaleX(-1);
 }
 
-/* Avatar quand pas de vidÃ©o */
+/* Avatar quand pas de vid\0000E9o */
 .view-container[class*="meeting-"] #meeting-video-grid .group-avatar {
   position: absolute;
   inset: 0;
@@ -889,13 +889,13 @@ body.meeting-ui-active .meeting-participants-panel {
 
 .view-container[class*="meeting-"] #meeting-video-grid .group-tile[data-is-host="1"] .group-tile-name::after,
 .view-container[class*="meeting-"] #meeting-video-grid .video-tile[data-is-host="1"] .user-name::after {
-  content: " Â· HÃ´te";
+  content: " \0000B7 H\0000F4te";
   color: #8ab4f8;
   font-size: 11px;
   font-weight: 500;
 }
 
-/* Badge micro coupÃ© */
+/* Badge micro coup\0000E9 */
 .view-container[class*="meeting-"] #meeting-video-grid .group-badge-mute {
   position: absolute;
   top: 10px;
@@ -917,7 +917,7 @@ body.meeting-ui-active .meeting-participants-panel {
   /* visible only when muted via JS class/style */
 }
 
-/* ContrÃ´les flottants style Meet */
+/* Contr\0000F4les flottants style Meet */
 .view-container[class*="meeting-"] .meeting-controls,
 .view-container[class*="meeting-"] .meeting-controls.meeting-controls-raised {
   position: absolute;
@@ -1066,7 +1066,7 @@ body.meeting-ui-active .meeting-participants-panel {
   }
 }
 
-/* AperÃ§u avant rÃ©union : le contenu dÃ©file, l'action principale reste visible. */
+/* Aper\0000E7u avant r\0000E9union : le contenu d\0000E9file, l'action principale reste visible. */
 body.meeting-ui-active #log-toggle-btn {
   display: none;
 }
@@ -1217,7 +1217,7 @@ body.meeting-ui-active #log-toggle-btn {
   transform: scale(.99);
 }
 
-/* Chat de rÃ©union : le fil reste scrollable et la zone de rÃ©ponse reste en bas. */
+/* Chat de r\0000E9union : le fil reste scrollable et la zone de r\0000E9ponse reste en bas. */
 .view-container[class*="meeting-"] .meeting-chat-panel {
   z-index: 2500;
   display: flex;
@@ -1256,7 +1256,7 @@ body.meeting-ui-active #log-toggle-btn {
   }
 }
 
-/* ===== DIALOGUE DE DEMANDE D'ACCÃˆS ===== */
+/* ===== DIALOGUE DE DEMANDE D'ACC\0000C8S ===== */
 .view-container[class*="meeting-"] .pending-request-dialog {
   position: fixed;
   top: 0;
@@ -1401,7 +1401,7 @@ body.meeting-ui-active #log-toggle-btn {
     font-size: 13px;
   }
 
-  /* Ecran de création/join */
+  /* Ecran de cr\0000E9ation/join */
   .view-container input,
   .view-container textarea,
   .view-container select {
@@ -1409,7 +1409,7 @@ body.meeting-ui-active #log-toggle-btn {
     padding: 10px;
   }
 
-  /* Ecran de réunion */
+  /* Ecran de r\0000E9union */
   .view-container[class*="meeting-"] .meeting-header {
     padding: 12px;
   }
@@ -1438,7 +1438,7 @@ body.meeting-ui-active #log-toggle-btn {
     font-size: 12px;
   }
 
-  /* Grille vidéo responsive */
+  /* Grille vid\0000E9o responsive */
   .view-container[class*="meeting-"] .video-grid {
     grid-template-columns: 1fr;
   }
@@ -1447,7 +1447,7 @@ body.meeting-ui-active #log-toggle-btn {
     min-height: 200px;
   }
 
-  /* Panels latéraux en plein écran sur mobile */
+  /* Panels lat\0000E9raux en plein \0000E9cran sur mobile */
   .view-container[class*="meeting-"] .meeting-participants-panel,
   .view-container[class*="meeting-"] .meeting-chat-panel {
     max-width: 100%;
@@ -1522,7 +1522,7 @@ body.meeting-ui-active #log-toggle-btn {
 }
 
 
-/* ===== RÃ©actions flottantes ===== */
+/* ===== R\0000E9actions flottantes ===== */
 .view-container[class*="meeting-"] .meeting-reaction-overlay {
   position: absolute;
   inset: 0;
@@ -1575,7 +1575,7 @@ body.meeting-ui-active #log-toggle-btn {
   background: rgba(255,255,255,0.08);
 }
 
-/* ===== Main levÃ©e sur tuile ===== */
+/* ===== Main lev\0000E9e sur tuile ===== */
 .view-container[class*="meeting-"] .hand-raised-badge {
   position: absolute;
   top: 8px;
@@ -1615,7 +1615,7 @@ body.meeting-ui-active #log-toggle-btn {
   background: #5f6368;
 }
 
-/* Laisser de l'espace bas pour la barre de contrÃ´les */
+/* Laisser de l'espace bas pour la barre de contr\0000F4les */
 .view-container[class*="meeting-"] #meeting-video-area,
 .view-container[class*="meeting-"] .meeting-video-area {
   padding-bottom: 96px;
@@ -1623,7 +1623,7 @@ body.meeting-ui-active #log-toggle-btn {
 }
 
 
-/* Avatar masquÃ© quand la vidÃ©o est active */
+/* Avatar masqu\0000E9 quand la vid\0000E9o est active */
 .view-container[class*="meeting-"] #meeting-video-grid .group-tile.has-video .group-avatar,
 .view-container[class*="meeting-"] #meeting-video-grid .video-tile.has-video .group-avatar {
   display: none;
@@ -1635,7 +1635,7 @@ body.meeting-ui-active #log-toggle-btn {
   pointer-events: none;
 }
 
-/* Badge micro : cachÃ© par dÃ©faut, visible si muted */
+/* Badge micro : cach\0000E9 par d\0000E9faut, visible si muted */
 .view-container[class*="meeting-"] #meeting-video-grid .group-badge-mute {
   opacity: 0;
   visibility: hidden;
@@ -1654,7 +1654,7 @@ body.meeting-ui-active #log-toggle-btn {
   box-shadow: 0 0 0 2px rgba(129, 201, 149, 0.45);
 }
 
-/* ===== RÃ©actions flottantes ===== */
+/* ===== R\0000E9actions flottantes ===== */
 .view-container[class*="meeting-"] .meeting-reaction-overlay {
   position: absolute;
   inset: 0;
@@ -1710,7 +1710,7 @@ body.meeting-ui-active #log-toggle-btn {
   background: rgba(255,255,255,0.08);
 }
 
-/* ===== Main levÃ©e sur tuile ===== */
+/* ===== Main lev\0000E9e sur tuile ===== */
 .view-container[class*="meeting-"] .hand-raised-badge {
   position: absolute;
   top: 10px;
@@ -1750,7 +1750,7 @@ body.meeting-ui-active #log-toggle-btn {
   background: #5f6368;
 }
 
-/* Panneaux latÃ©raux chat / participants plus pro */
+/* Panneaux lat\0000E9raux chat / participants plus pro */
 .view-container[class*="meeting-"] .meeting-chat-panel,
 .view-container[class*="meeting-"] .meeting-participants-panel {
   background: #292a2d;
@@ -1814,35 +1814,35 @@ body.meeting-ui-active #log-toggle-btn {
    DESIGN STYLE GOOGLE MEET
    ===================================================================== */
 
-/* Titre lisible par-dessus la vidÃ©o plein Ã©cran */
+/* Titre lisible par-dessus la vid\0000E9o plein \0000E9cran */
 .view-container[class*="meeting-"] .meeting-header {
   background: linear-gradient(to bottom, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0));
   padding-bottom: 28px;
 }
 
-/* ---------- 1 ou 2 personnes : vidÃ©o plein Ã©cran ---------- */
+/* ---------- 1 ou 2 personnes : vid\0000E9o plein \0000E9cran ---------- */
 
 /* Tuile principale : l'autre personne (ou moi si je suis seul) */
 
-/* Nom remontÃ© au-dessus de la barre de boutons */
+/* Nom remont\0000E9 au-dessus de la barre de boutons */
 
 /* Ma vignette flottante quand nous sommes 2 */
 
 
 
-/* ---------- 3 personnes ou plus : grille qui remplit l'Ã©cran ---------- */
+/* ---------- 3 personnes ou plus : grille qui remplit l'\0000E9cran ---------- */
 
 
 
 
-/* ---------- Partage d'Ã©cran : ne pas rogner l'image ---------- */
+/* ---------- Partage d'\0000E9cran : ne pas rogner l'image ---------- */
 .view-container[class*="meeting-"] #meeting-video-grid .video-tile.is-screen-sharing .group-video {
   object-fit: contain;
   transform: none;
   background: #000;
 }
 
-/* ---------- Petits écrans : la barre de boutons ne déborde plus ---------- */
+/* ---------- Petits \0000E9crans : la barre de boutons ne d\0000E9borde plus ---------- */
 @media (max-width: 400px) {
   .view-container[class*="meeting-"] .meeting-control-btn {
     width: 40px;
@@ -1857,7 +1857,7 @@ body.meeting-ui-active #log-toggle-btn {
   }
 }
 
-/* Ã‰cran de rÃ©union plein Ã©cran, adaptÃ© aux WebView mobiles et aux zones sÃ»res. */
+/* \0000C9cran de r\0000E9union plein \0000E9cran, adapt\0000E9 aux WebView mobiles et aux zones s\0000FBres. */
 .meeting-screen {
   inset: 0;
   width: 100vw;
@@ -1910,7 +1910,7 @@ body.meeting-ui-active #log-toggle-btn {
 }
 
 .view-container[class*="meeting-"] #meeting-video-grid:empty::before {
-  content: "En attente des participantsâ€¦";
+  content: "En attente des participants\002026";
   position: absolute;
   inset: 0;
   display: grid;
@@ -1935,9 +1935,9 @@ body.meeting-ui-active #log-toggle-btn {
 
 
 /* Waiting room: keep the host's countdown visible above a contained visitor grid. */
-/* SALLE D'ATTENTE : les règles de base historiques de cette zone ont été
-   retirées et fusionnées dans la section unique
-   « SALLE D'ATTENTE — LAYOUT RESPONSIVE v2 » en fin de fichier. */
+/* SALLE D'ATTENTE : les r\0000E8gles de base historiques de cette zone ont \0000E9t\0000E9
+   retir\0000E9es et fusionn\0000E9es dans la section unique
+   \0000AB SALLE D'ATTENTE \002014 LAYOUT RESPONSIVE v2 \0000BB en fin de fichier. */
 #meeting-waiting-view #meeting-video-grid,
 #meeting-waiting-view #meeting-waiting-grid {
   position: relative;
@@ -1948,8 +1948,8 @@ body.meeting-ui-active #log-toggle-btn {
   max-width: none;
   max-height: 100%;
   display: grid;
-  /* Vignettes carrées responsive : ~160px par colonne (2 sur téléphone,
-     plus sur tablette / ordinateur), sans débordement horizontal. */
+  /* Vignettes carr\0000E9es responsive : ~160px par colonne (2 sur t\0000E9l\0000E9phone,
+     plus sur tablette / ordinateur), sans d\0000E9bordement horizontal. */
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr));
   grid-auto-rows: auto;
   align-content: start;
@@ -1959,7 +1959,7 @@ body.meeting-ui-active #log-toggle-btn {
   padding: 2px 2px 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  /* Barres de défilement invisibles (le défilement reste possible) */
+  /* Barres de d\0000E9filement invisibles (le d\0000E9filement reste possible) */
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
@@ -1970,7 +1970,7 @@ body.meeting-ui-active #log-toggle-btn {
   height: 0;
 }
 
-/* Un seul participant : une vignette carrée centrée, pas géante */
+/* Un seul participant : une vignette carr\0000E9e centr\0000E9e, pas g\0000E9ante */
 #meeting-waiting-view #meeting-waiting-grid.count-1 {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -1980,21 +1980,21 @@ body.meeting-ui-active #log-toggle-btn {
   width: 100%;
 }
 
-/* 2 participants : deux vignettes côte à côte, centrées */
+/* 2 participants : deux vignettes c\0000F4te \0000E0 c\0000F4te, centr\0000E9es */
 #meeting-waiting-view #meeting-waiting-grid.count-2 {
   grid-template-columns: repeat(2, minmax(0, 300px));
   justify-content: center;
 }
-/* 3-4 participants : grille 2 colonnes (2x2), centrée */
+/* 3-4 participants : grille 2 colonnes (2x2), centr\0000E9e */
 #meeting-waiting-view #meeting-waiting-grid.count-3,
 #meeting-waiting-view #meeting-waiting-grid.count-4 {
   grid-template-columns: repeat(2, minmax(0, 300px));
   justify-content: center;
 }
-/* 5-6 participants et plus : la grille auto-fill s'élargit aux colonnes
-   disponibles, le défilement vertical prend le relais (scrollbars masquées). */
+/* 5-6 participants et plus : la grille auto-fill s'\0000E9largit aux colonnes
+   disponibles, le d\0000E9filement vertical prend le relais (scrollbars masqu\0000E9es). */
 
-/* ---- Tuile participant : CONTENEUR PROPRE, vidéos enfermées ---- */
+/* ---- Tuile participant : CONTENEUR PROPRE, vid\0000E9os enferm\0000E9es ---- */
 #meeting-waiting-view #meeting-video-grid > .video-tile,
 #meeting-waiting-view #meeting-waiting-grid > .video-tile,
 #meeting-waiting-view #meeting-video-grid > .group-tile,
@@ -2006,7 +2006,7 @@ body.meeting-ui-active #log-toggle-btn {
   min-width: 0;
   min-height: 0;
   max-height: none;
-  aspect-ratio: 1 / 1; /* VIGNETTE CARRÉE */
+  aspect-ratio: 1 / 1; /* VIGNETTE CARR\0000C9E */
   border: 1px solid rgba(255,255,255,.12);
   border-radius: 16px;
   overflow: hidden;
@@ -2014,9 +2014,9 @@ body.meeting-ui-active #log-toggle-btn {
   background: #2d2f31;
 }
 /* Aucune tuile ne peut recouvrir une autre : jamais d'absolute sur la tuile,
-   jamais d'index superlu. La grille place, les tuiles débordent de rien. */
+   jamais d'index superlu. La grille place, les tuiles d\0000E9bordent de rien. */
 
-/* Vidéo entièrement contenue, cadrage propre */
+/* Vid\0000E9o enti\0000E8rement contenue, cadrage propre */
 #meeting-waiting-view #meeting-waiting-grid > .video-tile video,
 #meeting-waiting-view #meeting-waiting-grid > .group-tile video,
 #meeting-waiting-view #meeting-waiting-grid > .video-tile .group-video {
@@ -2034,7 +2034,7 @@ body.meeting-ui-active #log-toggle-btn {
   transform: scaleX(-1);
 }
 
-/* Avatar / initiale quand la caméra est désactivée (ou pas encore de flux) */
+/* Avatar / initiale quand la cam\0000E9ra est d\0000E9sactiv\0000E9e (ou pas encore de flux) */
 #meeting-waiting-view #meeting-waiting-grid .group-avatar {
   position: absolute;
   inset: 0;
@@ -2059,13 +2059,13 @@ body.meeting-ui-active #log-toggle-btn {
 #meeting-waiting-view #meeting-waiting-grid .has-video .group-avatar {
   display: none;
 }
-/* Caméra coupée chez un participant à flux vidéo : montrer l'avatar, pas une image figée */
+/* Cam\0000E9ra coup\0000E9e chez un participant \0000E0 flux vid\0000E9o : montrer l'avatar, pas une image fig\0000E9e */
 #meeting-waiting-view #meeting-waiting-grid .video-tile.is-muted .group-avatar,
 #meeting-waiting-view #meeting-waiting-grid .group-tile.is-muted .group-avatar {
-  /* le micro coupé ne masque pas la vidéo ; seul l'absence de flux cache la vidéo */
+  /* le micro coup\0000E9 ne masque pas la vid\0000E9o ; seul l'absence de flux cache la vid\0000E9o */
 }
 
-/* Étiquette nom + statut en bas de la vignette */
+/* \0000C9tiquette nom + statut en bas de la vignette */
 #meeting-waiting-view #meeting-waiting-grid .group-tile-info,
 #meeting-waiting-view #meeting-waiting-grid .video-tile-info {
   position: absolute;
@@ -2096,14 +2096,14 @@ body.meeting-ui-active #log-toggle-btn {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Badge organisateur (étoile) aligné avec la grille réunion */
+/* Badge organisateur (\0000E9toile) align\0000E9 avec la grille r\0000E9union */
 #meeting-waiting-view #meeting-waiting-grid .group-tile[data-is-host="1"] .group-tile-name::after,
 #meeting-waiting-view #meeting-waiting-grid .video-tile[data-is-host="1"] .user-name::after {
-  content: " ★";
+  content: " \002605";
   color: #fdd663;
 }
 
-/* Indicateur micro coupé : pastille en haut à droite, masquée par défaut */
+/* Indicateur micro coup\0000E9 : pastille en haut \0000E0 droite, masqu\0000E9e par d\0000E9faut */
 #meeting-waiting-view #meeting-waiting-grid .group-badge-mute {
   position: absolute;
   top: 8px;
@@ -2150,8 +2150,8 @@ body.meeting-ui-active #log-toggle-btn {
   color: #9cabad;
   font-size: 13px;
 }
-/* SALLE D'ATTENTE : actions/musique historiques + medias queries retirés,
-   fusionnés dans « SALLE D'ATTENTE — LAYOUT RESPONSIVE v2 » (fin de fichier). */
+/* SALLE D'ATTENTE : actions/musique historiques + medias queries retir\0000E9s,
+   fusionn\0000E9s dans \0000AB SALLE D'ATTENTE \002014 LAYOUT RESPONSIVE v2 \0000BB (fin de fichier). */
 
 
 /* Keep the host in the same upper stage after the meeting starts. */
@@ -2739,11 +2739,11 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
 }
 
 /* ============================================================
-   SALLE D'ATTENTE — AMÉLIORATIONS (identité visuelle app)
+   SALLE D'ATTENTE \002014 AM\0000C9LIORATIONS (identit\0000E9 visuelle app)
    Palette : fond #0b141a, accent #00a884, urgence #ea0038
    ============================================================ */
 
-/* --- Indicateur de connexion (en-tête) --- */
+/* --- Indicateur de connexion (en-t\0000EAte) --- */
 .waiting-room-header .waiting-room-conn {
   display: inline-flex;
   align-items: center;
@@ -2780,7 +2780,7 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
   100% { box-shadow: 0 0 0 0 rgba(234, 0, 56, 0); }
 }
 
-/* --- Titre de la réunion + chip de code --- */
+/* --- Titre de la r\0000E9union + chip de code --- */
 .waiting-room-meeting-name {
   font-size: clamp(20px, 5vw, 28px);
   font-weight: 700;
@@ -2830,7 +2830,7 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
 .waiting-room-code-copy:hover { background: rgba(0, 168, 132, .35); }
 .waiting-room-code-copy:active { transform: scale(.92); }
 
-/* --- Note média (flux non prêt / besoin de permissions) --- */
+/* --- Note m\0000E9dia (flux non pr\0000EAt / besoin de permissions) --- */
 .waiting-room-media-note {
   display: none;
   margin-top: 12px;
@@ -2846,9 +2846,9 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
 
 .waiting-room-media-note.visible { display: block; }
 
-/* --- Contrôles micro / caméra de prévisualisation --- */
-/* Pilules icône + libellé (style professionnelle) : les libellés ne
-   débordent plus des boutons ronds historiques. */
+/* --- Contr\0000F4les micro / cam\0000E9ra de pr\0000E9visualisation --- */
+/* Pilules ic\0000F4ne + libell\0000E9 (style professionnelle) : les libell\0000E9s ne
+   d\0000E9bordent plus des boutons ronds historiques. */
 .waiting-room-self-controls {
   display: flex;
   justify-content: center;
@@ -3040,7 +3040,7 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
   border: 2px solid #0b141a;
 }
 
-/* --- Playlist (hôte) --- */
+/* --- Playlist (h\0000F4te) --- */
 .waiting-music-playlist {
   list-style: none;
   margin: 10px 0 0;
@@ -3146,9 +3146,9 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
   .waiting-music-buttons button { font-size: 13px; }
 }
 
-/* Ré-affirmations avec spécificité suffisante face aux règles
+/* R\0000E9-affirmations avec sp\0000E9cificit\0000E9 suffisante face aux r\0000E8gles
    `.view-container[class*="meeting-"] .waiting-music-controls button`
-   définies plus haut (grid) — ici les boutons contiennent une icône
+   d\0000E9finies plus haut (grid) \002014 ici les boutons contiennent une ic\0000F4ne
    ET un texte, il faut une disposition en ligne. */
 .view-container[class*="meeting-"] .waiting-music-controls .waiting-music-toggle,
 .view-container[class*="meeting-"] .waiting-music-controls .waiting-music-stop-all,
@@ -3198,14 +3198,14 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
 
 
 /* ============================================================
-   SALLE D'ATTENTE — LAYOUT RESPONSIVE v2
-   Section unique, dernière en fichier : autorité sur tous les
+   SALLE D'ATTENTE \002014 LAYOUT RESPONSIVE v2
+   Section unique, derni\0000E8re en fichier : autorit\0000E9 sur tous les
    blocs historiques restants. Structure :
-   header → content [ stage → participants (priorité vidéo) →
-   actions (musique → quitter) ], tout en flux normal.
+   header \002192 content [ stage \002192 participants (priorit\0000E9 vid\0000E9o) \002192
+   actions (musique \002192 quitter) ], tout en flux normal.
    ============================================================ */
 
-/* --- Racine : plein écran, jamais de scroll horizontal --- */
+/* --- Racine : plein \0000E9cran, jamais de scroll horizontal --- */
 #meeting-waiting-view {
   z-index: 2100;
   overflow: hidden;
@@ -3214,7 +3214,7 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
   font-family: "Segoe UI", Roboto, system-ui, sans-serif;
 }
 
-/* --- Shell : neutralise les comportements hérités de .app-container
+/* --- Shell : neutralise les comportements h\0000E9rit\0000E9s de .app-container
    (justify-content: space-between, align-items: center) : tout est en
    flux normal, colonne, du haut vers le bas. --- */
 #meeting-waiting-view .waiting-room-shell {
@@ -3234,7 +3234,7 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
   background: transparent;
 }
 
-/* --- En-tête : fine barre statique dans le flux (jamais par-dessus) --- */
+/* --- En-t\0000EAte : fine barre statique dans le flux (jamais par-dessus) --- */
 #meeting-waiting-view .waiting-room-header {
   flex: 0 0 auto;
   min-height: 44px;
@@ -3255,7 +3255,7 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
 }
 
 /* --- Content : colonne flex ; chaque carte a la hauteur de son contenu ;
-   la section participants reçoit tout l'espace restant (flex 1). --- */
+   la section participants re\0000E7oit tout l'espace restant (flex 1). --- */
 #meeting-waiting-view .waiting-room-content {
   flex: 1 1 auto;
   min-height: 0;
@@ -3267,7 +3267,7 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
   overscroll-behavior: contain;
 }
 
-/* --- Carte de réunion (stage) : compacte, dans le flux --- */
+/* --- Carte de r\0000E9union (stage) : compacte, dans le flux --- */
 .view-container[class*="meeting-"] .waiting-room-stage {
   flex: 0 0 auto;
   min-height: 0;
@@ -3323,7 +3323,7 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
   font-size: clamp(11px, 1.5vw, 13px);
   overflow-wrap: anywhere;
 }
-/* Nom de réunion + chip de code : jamais plus larges que la carte */
+/* Nom de r\0000E9union + chip de code : jamais plus larges que la carte */
 .view-container[class*="meeting-"] .waiting-room-meeting-name {
   font-size: clamp(16px, 4vw, 26px);
   font-weight: 700;
@@ -3375,7 +3375,7 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
 }
 .view-container[class*="meeting-"] .waiting-room-code-copy:hover { background: rgba(0, 168, 132, .35); }
 .view-container[class*="meeting-"] .waiting-room-code-copy:active { transform: scale(.92); }
-/* Note média : dans le flux de la carte, jamais par-dessus */
+/* Note m\0000E9dia : dans le flux de la carte, jamais par-dessus */
 .view-container[class*="meeting-"] .waiting-room-media-note {
   display: none;
   margin-top: 6px;
@@ -3390,9 +3390,9 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
 }
 .view-container[class*="meeting-"] .waiting-room-media-note.visible { display: block; }
 
-/* --- Section participants : PRIORITÉ VIDÉO ---
+/* --- Section participants : PRIORIT\0000C9 VID\0000C9O ---
    Prend tout l'espace restant (flex 1 1 auto + min-height), ne coupe
-   jamais ses vignettes : seule la grille interne défile si nécessaire. --- */
+   jamais ses vignettes : seule la grille interne d\0000E9file si n\0000E9cessaire. --- */
 .view-container[class*="meeting-"] .waiting-room-participants {
   flex: 1 1 auto;
   min-height: clamp(240px, 42vh, 620px);
@@ -3441,7 +3441,7 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
 .view-container[class*="meeting-"] .waiting-room-live i { font-size: 7px; }
 
 /* Grille : garde la hauteur naturelle (pas de hauteur fixe qui coupe les
-   vignettes) ; c'est la section participants + le content qui gèrent
+   vignettes) ; c'est la section participants + le content qui g\0000E8rent
    l'espace et le scroll. */
 #meeting-waiting-view #meeting-video-grid,
 #meeting-waiting-view #meeting-waiting-grid {
@@ -3452,7 +3452,7 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
   overflow-x: hidden;
 }
 
-/* --- Commandes micro / caméra : pilules compactes alignées --- */
+/* --- Commandes micro / cam\0000E9ra : pilules compactes align\0000E9es --- */
 .view-container[class*="meeting-"] .waiting-room-self-controls {
   flex: 0 0 auto;
   display: flex;
@@ -3494,7 +3494,7 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
   color: #f6b5ae;
 }
 
-/* --- Actions : colonne stricte — musique puis Quitter, JAMAIS cote a cote --- */
+/* --- Actions : colonne stricte \002014 musique puis Quitter, JAMAIS cote a cote --- */
 .view-container[class*="meeting-"] .waiting-room-actions {
   display: flex;
   flex: 0 0 auto;
@@ -3605,7 +3605,7 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
 }
 
 /* ============================================================
-   SALLE D'ATTENTE v2 — RESPONSIVE
+   SALLE D'ATTENTE v2 \002014 RESPONSIVE
    ============================================================ */
 
 /* --- Telephone (portrait), <= 600px : une colonne, participants max --- */
@@ -3696,12 +3696,12 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
 }
 
 /* ============================================================
-   SALLE D'ATTENTE v3 — GRILLE PARTICIPANTS : 2 COLONNES STRICTES
-   Décision définitive : quelle que soit la quantité de participants
+   SALLE D'ATTENTE v3 \002014 GRILLE PARTICIPANTS : 2 COLONNES STRICTES
+   D\0000E9cision d\0000E9finitive : quelle que soit la quantit\0000E9 de participants
    (1, 2, 3, 4, 5, 6, 10+), la grille est TOUJOURS deux colonnes :
-   1er en haut à gauche, 2e en haut à droite, 3e 2e ligne gauche, etc.
-   Plus jamais de vignette géante pleine largeur ni de colonne unique.
-   Cette section est la dernière du fichier : elle l'emporte sur les
+   1er en haut \0000E0 gauche, 2e en haut \0000E0 droite, 3e 2e ligne gauche, etc.
+   Plus jamais de vignette g\0000E9ante pleine largeur ni de colonne unique.
+   Cette section est la derni\0000E8re du fichier : elle l'emporte sur les
    classes count-N et les colonnes auto-fill historiques.
    ============================================================ */
 
@@ -3714,7 +3714,7 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
   gap: 8px;
 }
 
-/* Vignettes : carrées, identiques, compactes et sobres */
+/* Vignettes : carr\0000E9es, identiques, compactes et sobres */
 #meeting-waiting-view #meeting-video-grid > .video-tile,
 #meeting-waiting-view #meeting-waiting-grid > .video-tile,
 #meeting-waiting-view #meeting-video-grid > .group-tile,
@@ -3729,7 +3729,7 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
   justify-self: stretch;
 }
 
-/* Aucune exception de largeur : même à 1 ou 2 participants, chaque
+/* Aucune exception de largeur : m\0000EAme \0000E0 1 ou 2 participants, chaque
    vignette reste une demi-colonne (jamais une grande carte). */
 #meeting-waiting-view #meeting-video-grid.count-1 > .video-tile,
 #meeting-waiting-view #meeting-waiting-grid.count-1 > .video-tile {
@@ -3737,8 +3737,8 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
   justify-self: stretch;
 }
 
-/* Tablette / ordinateur : la zone de prévisualisation reste en 2 colonnes
-   (demande explicite), colonnes de taille égale, défilement vertical. */
+/* Tablette / ordinateur : la zone de pr\0000E9visualisation reste en 2 colonnes
+   (demande explicite), colonnes de taille \0000E9gale, d\0000E9filement vertical. */
 @media (min-width: 700px) {
   #meeting-waiting-view #meeting-video-grid,
   #meeting-waiting-view #meeting-waiting-grid {
@@ -3754,21 +3754,21 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
 }
 
 /* ============================================================
-   SALLE D'ATTENTE v4 — PARTICIPANTS EN PETITES VIGNETTES + SCROLL
-   La section participants ne prend PLUS tout l'écran : hauteur
-   maîtrisée (max-height), grille 2 colonnes de petites vignettes
-   carrées, défilement vertical INTERNE au panneau quand la liste
+   SALLE D'ATTENTE v4 \002014 PARTICIPANTS EN PETITES VIGNETTES + SCROLL
+   La section participants ne prend PLUS tout l'\0000E9cran : hauteur
+   ma\0000EEtris\0000E9e (max-height), grille 2 colonnes de petites vignettes
+   carr\0000E9es, d\0000E9filement vertical INTERNE au panneau quand la liste
    grandit. La musique et le bouton Quitter restent visibles.
    ============================================================ */
 
-/* Panneau participants : hauteur bornée, jamais la pleine page */
+/* Panneau participants : hauteur born\0000E9e, jamais la pleine page */
 .view-container[class*="meeting-"] .waiting-room-participants {
   flex: 0 1 auto;
   min-height: 170px;
   max-height: 44vh;
 }
 
-/* Grille : défilement vertical interne, alignée en haut */
+/* Grille : d\0000E9filement vertical interne, align\0000E9e en haut */
 #meeting-waiting-view #meeting-video-grid,
 #meeting-waiting-view #meeting-waiting-grid {
   flex: 1 1 auto;
@@ -3780,7 +3780,7 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
   scrollbar-width: thin;
 }
 
-/* Vignettes compactes : carrées, plus petites que v3 */
+/* Vignettes compactes : carr\0000E9es, plus petites que v3 */
 #meeting-waiting-view #meeting-video-grid > .video-tile,
 #meeting-waiting-view #meeting-waiting-grid > .video-tile,
 #meeting-waiting-view #meeting-video-grid > .group-tile,
@@ -3793,19 +3793,19 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
   border-radius: 12px;
 }
 
-/* Paysage / écrans peu hauts : panneau encore plus bas */
+/* Paysage / \0000E9crans peu hauts : panneau encore plus bas */
 @media (max-height: 520px) {
   .view-container[class*="meeting-"] .waiting-room-participants {
     max-height: 52vh;
   }
 }
-/* Mobile portrait : panneau un peu plus haut mais toujours borné */
+/* Mobile portrait : panneau un peu plus haut mais toujours born\0000E9 */
 @media (max-width: 600px) {
   .view-container[class*="meeting-"] .waiting-room-participants {
     max-height: 50vh;
   }
 }
-/* Ordinateur : panneau borné et centré, plus large qu'un téléphone */
+/* Ordinateur : panneau born\0000E9 et centr\0000E9, plus large qu'un t\0000E9l\0000E9phone */
 @media (min-width: 1024px) {
   #meeting-waiting-view #meeting-video-grid,
   #meeting-waiting-view #meeting-waiting-grid {
@@ -3816,15 +3816,15 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
 }
 
 /* ============================================================
-   SALLE D'ATTENTE v5 — BLOC TERMINAL DURCI
+   SALLE D'ATTENTE v5 \002014 BLOC TERMINAL DURCI
    Grille TOUJOURS 2 vignettes par ligne (responsive), vignettes
-   carrées petites, scroll interne du panneau, musique et bouton
+   carr\0000E9es petites, scroll interne du panneau, musique et bouton
    Quitter toujours visibles en dessous.
-   Ces règles utilisent !important et sont DERNIÈRES du fichier :
-   aucune règle historique ne peut plus les écraser.
+   Ces r\0000E8gles utilisent !important et sont DERNI\0000C8RES du fichier :
+   aucune r\0000E8gle historique ne peut plus les \0000E9craser.
    ============================================================ */
 
-/* Panneau participants : hauteur bornée, jamais la pleine page */
+/* Panneau participants : hauteur born\0000E9e, jamais la pleine page */
 #meeting-waiting-view .waiting-room-participants {
   flex: 0 0 auto !important;
   display: flex !important;
@@ -3834,7 +3834,7 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
   overflow: hidden !important;
 }
 
-/* Grille d'attente : GRID 2 colonnes, forcé */
+/* Grille d'attente : GRID 2 colonnes, forc\0000E9 */
 #meeting-waiting-view #meeting-waiting-grid,
 #meeting-waiting-view #meeting-video-grid {
   display: grid !important;
@@ -3858,7 +3858,7 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
 #meeting-waiting-view #meeting-waiting-grid::-webkit-scrollbar { width: 5px; }
 #meeting-waiting-view #meeting-waiting-grid::-webkit-scrollbar-thumb { background: rgba(255,255,255,.18); border-radius: 3px; }
 
-/* Vignettes : carrées, petites (2 par ligne), identiques */
+/* Vignettes : carr\0000E9es, petites (2 par ligne), identiques */
 #meeting-waiting-view #meeting-waiting-grid > .video-tile,
 #meeting-waiting-view #meeting-waiting-grid > .group-tile,
 #meeting-waiting-view #meeting-video-grid > .video-tile,
@@ -3879,7 +3879,7 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
   border: 1px solid rgba(255,255,255,.10) !important;
 }
 
-/* Vidéo : remplit sa vignette, cadrée, jamais débordante */
+/* Vid\0000E9o : remplit sa vignette, cadr\0000E9e, jamais d\0000E9bordante */
 #meeting-waiting-view #meeting-waiting-grid > .video-tile video,
 #meeting-waiting-view #meeting-waiting-grid > .video-tile .group-video,
 #meeting-waiting-view #meeting-video-grid > .video-tile video,
@@ -3892,11 +3892,11 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
   object-position: center !important;
 }
 
-/* Écran peu haut (paysage) : panneau réduit d'autant */
+/* \0000C9cran peu haut (paysage) : panneau r\0000E9duit d'autant */
 @media (max-height: 560px) {
   #meeting-waiting-view .waiting-room-participants { max-height: 52vh !important; }
 }
-/* Grandes largeurs : la grille reste lisible et centrée */
+/* Grandes largeurs : la grille reste lisible et centr\0000E9e */
 @media (min-width: 900px) {
   #meeting-waiting-view #meeting-waiting-grid,
   #meeting-waiting-view #meeting-video-grid {
@@ -3906,15 +3906,15 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
 }
 
 /* ============================================================
-   SALLE D'ATTENTE v6 — CORRECTIF ANTI-SUPERPOSITION
-   Cause du bug : les règles v2→v5 utilisaient des sélecteurs du type
-   « .view-container[class*="meeting-"] #meeting-waiting-view » qui ne
-   pouvaient jamais correspondre (l'élément EST le .view-container),
-   donc la règle générique 1 colonne s'appliquait et les vignettes
-   débordaient du panneau sur le bloc musique.
-   Les sélecteurs ont été corrigés (#meeting-waiting-view …) et ce bloc
+   SALLE D'ATTENTE v6 \002014 CORRECTIF ANTI-SUPERPOSITION
+   Cause du bug : les r\0000E8gles v2\002192v5 utilisaient des s\0000E9lecteurs du type
+   \0000AB .view-container[class*="meeting-"] #meeting-waiting-view \0000BB qui ne
+   pouvaient jamais correspondre (l'\0000E9l\0000E9ment EST le .view-container),
+   donc la r\0000E8gle g\0000E9n\0000E9rique 1 colonne s'appliquait et les vignettes
+   d\0000E9bordaient du panneau sur le bloc musique.
+   Les s\0000E9lecteurs ont \0000E9t\0000E9 corrig\0000E9s (#meeting-waiting-view \002026) et ce bloc
    fixe le comportement final : le panneau contient la grille, la grille
-   défile à l'intérieur, les vignettes ne se chevauchent jamais.
+   d\0000E9file \0000E0 l'int\0000E9rieur, les vignettes ne se chevauchent jamais.
    ============================================================ */
 #meeting-waiting-view .waiting-room-participants {
   flex: 0 0 auto !important;
@@ -3946,20 +3946,20 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
   flex-shrink: 0 !important;
 }
 /* ============================================================
-   SALLE D'ATTENTE v7 — SCROLL GLOBAL GARANTI (TÉLÉPHONE)
-   Problème : sur téléphone, quand la salle grossit, le contenu
-   dépasse l'écran et les boutons du bas (Micro / Caméra /
-   musique / Quitter) sont coupés SANS scroll possible.
+   SALLE D'ATTENTE v7 \002014 SCROLL GLOBAL GARANTI (T\0000C9L\0000C9PHONE)
+   Probl\0000E8me : sur t\0000E9l\0000E9phone, quand la salle grossit, le contenu
+   d\0000E9passe l'\0000E9cran et les boutons du bas (Micro / Cam\0000E9ra /
+   musique / Quitter) sont coup\0000E9s SANS scroll possible.
    Causes : .app-container impose overflow:hidden et la hauteur
-   100dvh peut être ignorée par les WebView anciennes.
-   Correctif : le shell devient LE conteneur de défilement —
-   tout ce qui dépasse devient accessible en glissant, les
+   100dvh peut \0000EAtre ignor\0000E9e par les WebView anciennes.
+   Correctif : le shell devient LE conteneur de d\0000E9filement \002014
+   tout ce qui d\0000E9passe devient accessible en glissant, les
    boutons ne sont plus jamais inaccessibles. Le panneau
-   participants garde son scroll interne (grille bornée).
+   participants garde son scroll interne (grille born\0000E9e).
    ============================================================ */
 #meeting-waiting-view .waiting-room-shell {
   height: 100% !important;   /* repli universel (toutes WebView) */
-  height: 100dvh !important; /* moderne si supporté */
+  height: 100dvh !important; /* moderne si support\0000E9 */
   overflow-y: auto !important;
   overflow-x: hidden !important;
   -webkit-overflow-scrolling: touch;
@@ -3969,8 +3969,8 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
   flex: 1 0 auto !important; /* grandit avec le contenu ; le shell scrolle */
   overflow-y: visible !important;
 }
-/* Panneau participants : hauteur bornée, scroll interne de la grille
-   conservé ; réduit un peu sur téléphone pour laisser voir les boutons */
+/* Panneau participants : hauteur born\0000E9e, scroll interne de la grille
+   conserv\0000E9 ; r\0000E9duit un peu sur t\0000E9l\0000E9phone pour laisser voir les boutons */
 #meeting-waiting-view .waiting-room-participants {
   flex: 0 0 auto !important;
   min-height: 0 !important;
@@ -3987,8 +3987,8 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
 }
 
 /* ============================================================
-   DEMANDES D'ACCÈS — badge flottant + liste déroulante (hôte)
-   Visible sur tous les écrans hôte tant qu'il y a des demandes
+   DEMANDES D'ACC\0000C8S \002014 badge flottant + liste d\0000E9roulante (h\0000F4te)
+   Visible sur tous les \0000E9crans h\0000F4te tant qu'il y a des demandes
    en attente ; ouvre une liste avec Accepter / Refuser.
    ============================================================ */
 #pending-requests-badge {

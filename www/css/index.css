@@ -81,7 +81,7 @@ button, input, textarea, select { font: inherit; }
     .meeting-home-action span, .meeting-home-action small { min-width:0; overflow-wrap:anywhere; }
 }
 
-/* Barre de sélection des interfaces */
+/* Barre de s\0000E9lection des interfaces */
 .switcher-bar {
     background-color: #111b21;
     padding: 10px;
@@ -144,7 +144,7 @@ button, input, textarea, select { font: inherit; }
     overflow: hidden;
 }
 
-/* En-têtes */
+/* En-t\0000EAtes */
 .header {
     width: 100%;
     display: flex;
@@ -314,7 +314,7 @@ button, input, textarea, select { font: inherit; }
     background-color: #00a884;
     position: relative;
     z-index: 5;
-    touch-action: none; /* Empêche le défilement tactile pendant le swipe */
+    touch-action: none; /* Emp\0000EAche le d\0000E9filement tactile pendant le swipe */
     transition: transform 0.3s ease;
 }
 
@@ -334,7 +334,7 @@ button, input, textarea, select { font: inherit; }
     max-width: 100px;
 }
 
-/* Flèches de swipe vers le haut */
+/* Fl\0000E8ches de swipe vers le haut */
 .swipe-arrows {
     position: absolute;
     top: -55px;
@@ -399,10 +399,10 @@ button, input, textarea, select { font: inherit; }
 }
 
 /* =========================================================
-   ÉTATS DU CONTAINER D'APPEL VIDÉO
+   \0000C9TATS DU CONTAINER D'APPEL VID\0000C9O
 ========================================================= */
 
-/* État calling : selfie plein écran, vidéo distante masquée */
+/* \0000C9tat calling : selfie plein \0000E9cran, vid\0000E9o distante masqu\0000E9e */
 .video-call-container.calling .remote-video {
     display: none;
 }
@@ -421,14 +421,14 @@ button, input, textarea, select { font: inherit; }
 }
 
 .video-call-container.calling .local-video {
-    transform: scaleX(-1); /* effet miroir pour caméra frontale */
+    transform: scaleX(-1); /* effet miroir pour cam\0000E9ra frontale */
 }
 
 .video-call-container.calling .local-video-wrapper {
-    touch-action: none; /* pas de drag en état calling */
+    touch-action: none; /* pas de drag en \0000E9tat calling */
 }
 
-/* État incoming : boutons Accepter/Refuser et toggle caméra */
+/* \0000C9tat incoming : boutons Accepter/Refuser et toggle cam\0000E9ra */
 .video-call-container.incoming .video-incoming-actions {
     display: flex;
 }
@@ -441,7 +441,7 @@ button, input, textarea, select { font: inherit; }
     display: none;
 }
 
-/* État controls-hidden : header et panel masqués en fondu */
+/* \0000C9tat controls-hidden : header et panel masqu\0000E9s en fondu */
 .video-call-container.controls-hidden .video-header {
     opacity: 0;
     pointer-events: none;
@@ -467,7 +467,7 @@ button, input, textarea, select { font: inherit; }
 }
 
 /* =========================================================
-   BOUTONS ACCEPTER/REFUSER (ÉTAT INCOMING)
+   BOUTONS ACCEPTER/REFUSER (\0000C9TAT INCOMING)
 ========================================================= */
 
 .video-incoming-actions {
@@ -503,7 +503,7 @@ button, input, textarea, select { font: inherit; }
 }
 
 /* =========================================================
-   TOGGLE CAMÉRA (ÉTAT INCOMING)
+   TOGGLE CAM\0000C9RA (\0000C9TAT INCOMING)
 ========================================================= */
 
 .video-incoming-camera-toggle {

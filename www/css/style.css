@@ -104,7 +104,7 @@ button:disabled {
     }
 }
 
-/* ===== SYSTÈME DE LIKE ===== */
+/* ===== SYST\0000C8ME DE LIKE ===== */
 .btn-like {
     background-color: #ff4757 !important;
 }
@@ -234,7 +234,7 @@ button:disabled {
     .audio-route-item:hover { background: rgba(255, 255, 255, 0.08); }
     .audio-route-item.active { color: #00a884; }
 
-/* Media queries pour différents écrans */
+/* Media queries pour diff\0000E9rents \0000E9crans */
 @media (max-width: 360px) {
     .container {
         max-width: 95vw;

@@ -1,21 +1,24 @@
 /**
  * ============================================
- *  RÉUNIONS PLANIFIÉES - EXTENSION CALLMANAGER
+ *  R\u00C9UNIONS PLANIFI\u00C9ES - EXTENSION CALLMANAGER
  * ============================================
  *
- * Ce fichier étend CallManager avec les fonctionnalités de réunions planifiées.
- * Il doit être inclus après CallManager.js dans index.html
+ * Ce fichier \u00E9tend CallManager avec les fonctionnalit\u00E9s de r\u00E9unions planifi\u00E9es.
+ * Il doit \u00EAtre inclus apr\u00E8s CallManager.js dans index.html
  */
 
-// Une seule classe porte désormais les méthodes de réunion. Elle hérite de
-// CallManager afin de réutiliser ses appels, son état WebRTC et sa connexion.
+// Une seule classe porte d\u00E9sormais les m\u00E9thodes de r\u00E9union. Elle h\u00E9rite de
+// CallManager afin de r\u00E9utiliser ses appels, son \u00E9tat WebRTC et sa connexion.
 class Meetings extends CallManager {}
 window.escapeHtml = function(value) {
   return String(value == null ? "" : value).replace(/[&<>\"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[char]));
 };
 /**
- * confirmMeetingAction — Dialogue de confirmation générique (Promise) pour les actions importantes des réunions.
- * renvoie true si l'utilisateur confirme.
+ * confirmMeetingAction(title, message) - Affiche une modale de confirmation bloquante et attend le choix.
+ * Cree un fond assombri (.mt-modal-backdrop) avec une section .mt-modal : titre, message,
+ * boutons "Annuler" et "Confirmer". Fermeture par Echap, clic sur le fond ou Annuler -> resolve(false).
+ * Tab fait tourner le focus entre les 2 boutons. La modale est retiree du DOM dans tous les cas.
+ * Retour : Promise<boolean> (true uniquement si "Confirmer").
  */
 Meetings.prototype.confirmMeetingAction = function(title, message) {
   return new Promise((resolve) => {
@@ -31,10 +34,14 @@ Meetings.prototype.confirmMeetingAction = function(title, message) {
   });
 };
 /**
- * copyMeetingText — Copie un texte (code, lien...) dans le presse-papiers et affiche un toast de confirmation.
+ * copyMeetingText(value, label) - Copie un texte (code ou lien de reunion) avec repli visuel en cas d'echec.
+ * Essaie navigator.clipboard.writeText(String(value)) puis toast "${label} copi\u00E9".
+ * Echec (permission refusee, contexte non securise) : modale .mt-modal-backdrop avec un
+ * champ readonly mt-copy-value pre-rempli et un bouton "Fermer" ; fermeture aussi par clic
+ * sur le fond ; le champ est focus et selectionne pour un Ctrl+C manuel. Pas de retour.
  */
 Meetings.prototype.copyMeetingText = async function(value, label) {
-  try { await navigator.clipboard.writeText(String(value)); this.showCallToast(`${label} copié`); }
+  try { await navigator.clipboard.writeText(String(value)); this.showCallToast(`${label} copi\u00E9`); }
   catch (_) {
     const overlay = document.createElement("div"); overlay.className = "mt-modal-backdrop";
     overlay.innerHTML = `<section class="mt-modal" role="dialog" aria-modal="true"><h2>Copier le ${window.escapeHtml(label.toLowerCase())}</h2><input class="mt-copy-value" readonly value="${window.escapeHtml(value)}"><div class="mt-modal-actions"><button type="button" class="btn btn-secondary">Fermer</button></div></section>`;
@@ -42,71 +49,74 @@ Meetings.prototype.copyMeetingText = async function(value, label) {
   }
 };
 
-// CallManager est créé à la fin de CallManager.js; on rattache cette instance
-// à la classe spécialisée sans la recréer ni perdre sa connexion active.
+// CallManager est cr\u00E9\u00E9 \u00E0 la fin de CallManager.js; on rattache cette instance
+// \u00E0 la classe sp\u00E9cialis\u00E9e sans la recr\u00E9er ni perdre sa connexion active.
 Object.setPrototypeOf(window.callManager, Meetings.prototype);
-// ===== HANDLERS DES MESSAGES SERVEUR (réunions) =====
-// Ces méthodes sont ajoutées à Meetings.prototype
+// ===== HANDLERS DES MESSAGES SERVEUR (r\u00E9unions) =====
+// Ces m\u00E9thodes sont ajout\u00E9es \u00E0 Meetings.prototype
 
-// ===== ÉTAT MEETING CENTRALISÉ =====
-// Machine à états : idle → create → preview → waiting → (approval) → live → ended
-// Source de vérité unique : this.meetingState. Les vues restent gérées par leurs
-// close*View existantes ; ici on centralise uniquement les DONNÉES et les TIMERS.
+// ===== \u00C9TAT MEETING CENTRALIS\u00C9 =====
+// Machine \u00E0 \u00E9tats : idle \u2192 create \u2192 preview \u2192 waiting \u2192 (approval) \u2192 live \u2192 ended
+// Source de v\u00E9rit\u00E9 unique : this.meetingState. Les vues restent g\u00E9r\u00E9es par leurs
+// close*View existantes ; ici on centralise uniquement les DONN\u00C9ES et les TIMERS.
 
 Meetings.MEETING_PHASES = {
-  IDLE: "idle",           // aucune réunion en cours (état initial)
-  CREATE: "create",       // demande de création envoyée (meetingCreateSubmitting)
-  PREVIEW: "preview",     // aperçu caméra/micro avant de rejoindre
+  IDLE: "idle",           // aucune r\u00E9union en cours (\u00E9tat initial)
+  CREATE: "create",       // demande de cr\u00E9ation envoy\u00E9e (meetingCreateSubmitting)
+  PREVIEW: "preview",     // aper\u00E7u cam\u00E9ra/micro avant de rejoindre
   WAITING: "waiting",     // dans la salle d'attente
-  APPROVAL: "approval",   // en attente d'approbation de l'hôte
-  LIVE: "live",           // réunion active
-  ENDED: "ended",         // terminée / quittée (juste avant retour IDLE)
+  APPROVAL: "approval",   // en attente d'approbation de l'h\u00F4te
+  LIVE: "live",           // r\u00E9union active
+  ENDED: "ended",         // termin\u00E9e / quitt\u00E9e (juste avant retour IDLE)
 };
 
 /**
- * Change la phase de réunion en cours (source de vérité unique).
- * IDempotent : reposer la même phase ne fait rien.
- * @param {string} phase Une valeur de Meetings.MEETING_PHASES
- * @returns {string} La phase appliquée
+ * _setMeetingPhase(phase) - Ecrit this.meetingState si phase est valide et differente de l'actuelle.
+ * Valide phase contre les VALEURS de Meetings.MEETING_PHASES (minuscules) : valeur inconnue
+ * -> console.warn et retour de la phase courante SANS modification. Phase identique
+ * -> no-op silencieux. Sinon console.log "Phase: X -> Y" puis this.meetingState = phase.
+ * Retour : la phase appliquee (ou this.meetingState en cas de refus).
  */
 Meetings.prototype._setMeetingPhase = function(phase) {
-  // Les phases sont les VALEURS de MEETING_PHASES (minuscules), pas les clés.
+  // Les phases sont les VALEURS de MEETING_PHASES (minuscules), pas les cl\u00E9s.
   const known = Object.values(Meetings.MEETING_PHASES || {});
   if (!known.includes(phase)) {
-    console.warn("📅 [MEETING] Phase inconnue ignorée:", phase);
+    console.warn("\uD83D\uDCC5 [MEETING] Phase inconnue ignor\u00E9e:", phase);
     return this.meetingState || Meetings.MEETING_PHASES.IDLE;
   }
   const previous = this.meetingState || Meetings.MEETING_PHASES.IDLE;
   if (previous === phase) return phase;
-  console.log(`📅 [MEETING] Phase: ${previous} → ${phase}`);
+  console.log(`\uD83D\uDCC5 [MEETING] Phase: ${previous} \u2192 ${phase}`);
   this.meetingState = phase;
   return phase;
 };
 
 /**
- * Réinitialise TOUT l'état métier meeting en un seul endroit.
- * Utilisé par leaveMeeting / handleMeetingKicked / handleMeetingEnded
- * (remplace les blocs de reset dispersés et désormais identiques).
- * Ne touche NI aux vues DOM (close*View), NI aux streams WebRTC
- * (endGroupCall/leaveGroupCall) : appelés séparément par les appelants.
- * Préserve meetingPendingCode / meetingPendingMeetingId sauf si
- * opts.clearPending = true (car un join peut être en cours).
+ * resetMeetingState(opts) - Remet a zero tout l'etat meeting apres quit/kick/fin de reunion.
+ * clearInterval(meetingTimer), clearTimeout(meetingCreateTimeout), _pendingMeetingCreate = null,
+ * meetingCreateSubmitting = false, meetingConnectionRetryPending = false. RAZ de groupIsMeeting,
+ * groupRoomId, meetingWaitingRoomId, meetingApprovalPending, isMeetingHost, meetingCreatedBy,
+ * currentMeetingId/Code/Title. Vide meetingPendingRequests + re-rend le badge
+ * (_renderPendingApprovalRequestsUI), ferme le dialogue de demande, stoppe et detruit la musique
+ * d'attente, meetingSfuInfo = null + MeetingSfu.leave(). Ne touche ni aux vues DOM ni aux streams
+ * WebRTC (roles des appelants). Sauf opts.clearPending, garde meetingPendingCode/meetingPendingMeetingId.
+ * Finit par _setMeetingPhase(IDLE).
  */
 Meetings.prototype.resetMeetingState = function(opts) {
   const clearPending = !!(opts && opts.clearPending);
-  // Timers de compte à rebours (salle d'attente)
+  // Timers de compte \u00E0 rebours (salle d'attente)
   if (this.meetingTimer) {
     clearInterval(this.meetingTimer);
     this.meetingTimer = null;
   }
-  // Timers de création en attente (garde session 4)
+  // Timers de cr\u00E9ation en attente (garde session 4)
   this._pendingMeetingCreate = null;
   clearTimeout(this.meetingCreateTimeout);
   this.meetingCreateTimeout = null;
   this.meetingCreateSubmitting = false;
   // Retry de connexion (reconnexion auto)
   this.meetingConnectionRetryPending = false;
-  // Identité / contrôles
+  // Identit\u00E9 / contr\u00F4les
   this.groupIsMeeting = false;
   this.groupRoomId = null;
   this.meetingWaitingRoomId = null;
@@ -116,19 +126,21 @@ Meetings.prototype.resetMeetingState = function(opts) {
   this.currentMeetingId = null;
   this.currentMeetingCode = "";
   this.currentMeetingTitle = null;
+  this.meetingIsInstant = false;
+  this.meetingWaitForHost = false;
   if (clearPending) {
     this.meetingPendingCode = null;
     this.meetingPendingMeetingId = null;
   }
-  // Musique d'attente : purge complète (aucun son résiduel)
+  // Musique d'attente : purge compl\u00E8te (aucun son r\u00E9siduel)
   this.stopWaitingMusicLocally();
   this._destroyWaitingMusicNode();
-  // SFU LiveKit : purge de la session si elle est encore connectée/no-op sinon
+  // SFU LiveKit : purge de la session si elle est encore connect\u00E9e/no-op sinon
   this.meetingSfuInfo = null;
   if (window.MeetingSfu?.leave) {
     try { window.MeetingSfu.leave(); } catch (e) { console.warn("resetMeetingState sfu:", e); }
   }
-  // Demandes d'accès en attente : purge liste + badge/panneau flottant
+  // Demandes d'acc\u00E8s en attente : purge liste + badge/panneau flottant
   this.meetingPendingRequests = [];
   this._renderPendingApprovalRequestsUI();
   this.closePendingRequestDialog?.();
@@ -136,7 +148,11 @@ Meetings.prototype.resetMeetingState = function(opts) {
 };
 
 /**
- * normalizeMeetingCode — Uniformise un code de réunion (majuscules, tirets tous les 3) pour que B2H-TSP-EK7 et b2htspek7 soient traités pareil.
+ * normalizeMeetingCode(code) - Normalise un code de reunion en majuscules avec tirets tous les 3.
+ * Trim, toUpperCase, suppression de tout caractere non [A-Z0-9]. Chaine vide -> "".
+ * 9 caracteres -> XXX-XXX-XXX ; 11 caracteres -> tiret apres chaque groupe de 3 ;
+ * autre longueur -> renvoyee telle quelle. Ainsi b2h-tsp-ek7 et B2HTSPEK7 donnent
+ * le meme resultat. Retour : le code normalise (string).
  */
 Meetings.prototype.normalizeMeetingCode = function(code) {
   if (!code && code !== 0) return "";
@@ -152,35 +168,40 @@ Meetings.prototype.normalizeMeetingCode = function(code) {
 };
 
 /**
- * handleMeetingCreated — Réception de meeting-creation-ok.
- * stocke la réunion créée et affiche la vue « Réunion créée » (code, lien, contrôles musique, bouton démarrer).
+ * handleMeetingCreated(data) - Recoit le message WS "meeting-creation-ok" apres une creation reussie.
+ * Termine l'envoi : meetingCreateSubmitting = false, _pendingMeetingCreate = null,
+ * clearTimeout(meetingCreateTimeout), ferme la vue de creation (closeMeetingCreateView).
+ * Si _pendingWaitingMusicFiles existe et data.meetingId, planifie leur upload HTTP via
+ * _uploadWaitingMusicFiles dans 400 ms (setTimeout). Toast si data.musicSkipped (ancien serveur).
+ * Reunion instantanee (instantMeetingPending) -> showMeetingPreviewView(code, isVideo) et sortie ;
+ * sinon showMeetingCreatedView(data) : code, lien, controles musique, bouton demarrer.
  */
 Meetings.prototype.handleMeetingCreated = function(data) {
-  console.log("📅 [MEETING] meeting-created reçu (meetingId:", data.meetingId, ", code:", data.code, ", requestId:", data.requestId || "-", ")");
+  console.log("\uD83D\uDCC5 [MEETING] meeting-created re\u00E7u (meetingId:", data.meetingId, ", code:", data.code, ", requestId:", data.requestId || "-", ")");
   this.meetingCreateSubmitting = false;
   this._pendingMeetingCreate = null; // demande servie : pas de rejeu
   clearTimeout(this.meetingCreateTimeout);
   this.meetingCreateTimeout = null;
   this.closeMeetingCreateView();
 
-  // Upload HTTP de la musique planifiée (fichiers mis de côté à l'écran de
-  // création) : hors WebSocket, ne peut plus bloquer quoi que ce soit.
+  // Upload HTTP de la musique planifi\u00E9e (fichiers mis de c\u00F4t\u00E9 \u00E0 l'\u00E9cran de
+  // cr\u00E9ation) : hors WebSocket, ne peut plus bloquer quoi que ce soit.
   const pendingFiles = this._pendingWaitingMusicFiles;
   this._pendingWaitingMusicFiles = null;
   if (data.meetingId && pendingFiles?.length) {
     setTimeout(() => {
-      console.log(`⬆️ [MEETING] Téléversement HTTP de ${pendingFiles.length} morceau(x) de musique d'attente…`);
+      console.log(`\u2B06\uFE0F [MEETING] T\u00E9l\u00E9versement HTTP de ${pendingFiles.length} morceau(x) de musique d'attente\u2026`);
       this._uploadWaitingMusicFiles(data.meetingId, pendingFiles);
     }, 400);
   }
 
-  // Ancien canal (serveur pas encore à jour) : musique ignorée par le serveur.
+  // Ancien canal (serveur pas encore \u00E0 jour) : musique ignor\u00E9e par le serveur.
   if (data.musicSkipped && data.musicSkippedReason) {
-    console.warn("📅 [MEETING]", data.musicSkippedReason);
+    console.warn("\uD83D\uDCC5 [MEETING]", data.musicSkippedReason);
     if (typeof this.showCallToast === "function") this.showCallToast(data.musicSkippedReason);
   }
 
-  // Réunion instantanée : on va directement à l'aperçu caméra, sans écran intermédiaire
+  // R\u00E9union instantan\u00E9e : on va directement \u00E0 l'aper\u00E7u cam\u00E9ra, sans \u00E9cran interm\u00E9diaire
   if (this.instantMeetingPending) {
     this.instantMeetingPending = false;
     this.showMeetingPreviewView(data.code, !!data.isVideo);
@@ -190,11 +211,16 @@ Meetings.prototype.handleMeetingCreated = function(data) {
   this.showMeetingCreatedView(data);
 };
 
-// Téléverse des FICHIERS bruts (File objects) après la création d'une réunion.
-// Détaché de _uploadWaitingMusicPlaylist car ici on n'a que des File, pas de
-// dataUrls. Échec non bloquant : la réunion existe déjà.
+// T\u00E9l\u00E9verse des FICHIERS bruts (File objects) apr\u00E8s la cr\u00E9ation d'une r\u00E9union.
+// D\u00E9tach\u00E9 de _uploadWaitingMusicPlaylist car ici on n'a que des File, pas de
+// dataUrls. \u00C9chec non bloquant : la r\u00E9union existe d\u00E9j\u00E0.
 /**
- * _uploadWaitingMusicFiles — Transforme les fichiers audio choisis par l'hôte en dataURL (lecteur FileReader) et les envoie au serveur pour diffusion en salle d'attente.
+ * _uploadWaitingMusicFiles(meetingId, files) - Envoie en HTTP POST les fichiers audio bruts de la salle d'attente.
+ * Pour chaque File : POST binaire vers /api/meeting/{meetingId}/waiting-music-upload
+ * (query userId, token, name, mime ; corps octet-stream). Toast de progression par morceau.
+ * Premier echec -> toast "Musique d'attente non partagee (echec envoi)" et arret complet.
+ * Puis POST waiting-music-finalize pour activer la playlist ; echec -> toast. La reunion
+ * existe deja, donc aucun echec n'est bloquant. Retour : rien.
  */
 Meetings.prototype._uploadWaitingMusicFiles = async function(meetingId, files) {
   const base = (CallManager.HTTP_SERVER_URL || "").replace(/\/$/, "");
@@ -214,14 +240,14 @@ Meetings.prototype._uploadWaitingMusicFiles = async function(meetingId, files) {
       );
       if (!response.ok) {
         const errText = await response.json().catch(() => ({}));
-        // Le serveur renvoie 403/404 si l'auth expire : on ne réessaie pas en boucle.
+        // Le serveur renvoie 403/404 si l'auth expire : on ne r\u00E9essaie pas en boucle.
         throw new Error(errText.error || `HTTP ${response.status}`);
       }
-      console.log(`✅ [MEETING] Musique ${i + 1}/${files.length} « ${file.name} » téléversée`);
-      this.showCallToast(`📤 Musique ${i + 1}/${files.length} : « ${file.name} » envoyée`);
+      console.log(`\u2705 [MEETING] Musique ${i + 1}/${files.length} \u00AB ${file.name} \u00BB t\u00E9l\u00E9vers\u00E9e`);
+      this.showCallToast(`\uD83D\uDCE4 Musique ${i + 1}/${files.length} : \u00AB ${file.name} \u00BB envoy\u00E9e`);
     } catch (error) {
-      console.warn(`[MEETING] Téléversement « ${file.name} » impossible — musique non partagée :`, error);
-      this.showCallToast("Musique d'attente non partagée (échec envoi)");
+      console.warn(`[MEETING] T\u00E9l\u00E9versement \u00AB ${file.name} \u00BB impossible \u2014 musique non partag\u00E9e :`, error);
+      this.showCallToast("Musique d'attente non partag\u00E9e (\u00E9chec envoi)");
       return;
     }
   }
@@ -235,42 +261,47 @@ Meetings.prototype._uploadWaitingMusicFiles = async function(meetingId, files) {
       const errText = await response.json().catch(() => ({}));
       throw new Error(errText.error || `HTTP ${response.status}`);
     }
-    console.log(`🎧 [MEETING] Musique d'attente active pour ${files.length} morceau(x)`);
-    this.showCallToast(`🎧 Musique d'attente active pour les participants (${files.length} morceau${files.length > 1 ? "x" : ""})`);
+    console.log(`\uD83C\uDFA7 [MEETING] Musique d'attente active pour ${files.length} morceau(x)`);
+    this.showCallToast(`\uD83C\uDFA7 Musique d'attente active pour les participants (${files.length} morceau${files.length > 1 ? "x" : ""})`);
   } catch (error) {
     console.warn("[MEETING] Finalisation musique impossible :", error);
-    this.showCallToast("Musique d'attente non diffusée (finalisation échouée)");
+    this.showCallToast("Musique d'attente non diffus\u00E9e (finalisation \u00E9chou\u00E9e)");
   }
 };
 
-// Rejoue la demande de création perdue à cause d'une coupure WebSocket survenue
-// juste après l'envoi (appelé automatiquement après la réinscription au serveur).
+// Rejoue la demande de cr\u00E9ation perdue \u00E0 cause d'une coupure WebSocket survenue
+// juste apr\u00E8s l'envoi (appel\u00E9 automatiquement apr\u00E8s la r\u00E9inscription au serveur).
 /**
- * _retryPendingMeetingCreate — Rejoue une création de réunion qui a échoué à cause d'une coupure WebSocket (réessai automatique après reconnexion).
+ * _retryPendingMeetingCreate() - Rejoue apres reconnexion WS une demande meeting-create non aboutie.
+ * Lis _pendingMeetingCreate (vide -> sortie), le retire de la file AVANT le rejeu ; abandon
+ * si l'age depasse 30 s (Date.now() - sentAt). Si le WebSocket n'est pas OPEN, remet la
+ * demande en file pour le prochain handleRegistered. Sinon renvoie le signal WS
+ * { type: "meeting-create", ... } avec le MEME requestId : le serveur deduplique, pas de
+ * 2e reunion. Le timeout de 20 s arme par createMeeting() reste valable.
  */
 Meetings.prototype._retryPendingMeetingCreate = function() {
   const pending = this._pendingMeetingCreate;
   if (!pending) return;
 
-  // Volontairement retiré de la file AVANT le rejeu : si le serveur répond
-  // (created OU error), on ne doit plus le rejouer à l'infini.
+  // Volontairement retir\u00E9 de la file AVANT le rejeu : si le serveur r\u00E9pond
+  // (created OU error), on ne doit plus le rejouer \u00E0 l'infini.
   this._pendingMeetingCreate = null;
 
   // Trop vieux (la reconnexion a pris plus de 30 s) : abandon propre.
   if (Date.now() - pending.sentAt > 30000) {
-    console.log("📅 [MEETING] Demande de création trop ancienne après reconnexion, abandon du rejeu");
+    console.log("\uD83D\uDCC5 [MEETING] Demande de cr\u00E9ation trop ancienne apr\u00E8s reconnexion, abandon du rejeu");
     return;
   }
 
   const isConnected = this.wsReadyState === WebSocket.OPEN || (this.ws && this.ws.readyState === WebSocket.OPEN);
   if (!isConnected) {
-    // Toujours déconnecté : on remet la demande en file, le prochain
+    // Toujours d\u00E9connect\u00E9 : on remet la demande en file, le prochain
     // handleRegistered la rejouera.
     this._pendingMeetingCreate = pending;
     return;
   }
 
-  console.log("🔁 [MEETING] Reconnexion détectée — rejoue la demande de création de réunion");
+  console.log("\uD83D\uDD01 [MEETING] Reconnexion d\u00E9tect\u00E9e \u2014 rejoue la demande de cr\u00E9ation de r\u00E9union");
   this.sendSignal({
     type: "meeting-create",
     title: pending.title,
@@ -281,25 +312,32 @@ Meetings.prototype._retryPendingMeetingCreate = function() {
     participants: pending.participants,
     accessPolicy: pending.accessPolicy,
     waitingMusicTracks: pending.waitingMusicTracks,
-    requestId: pending.requestId, // même ID : le serveur déduplique (pas de 2e réunion)
+    instant: !!pending.instant,
+    requestId: pending.requestId, // m\u00EAme ID : le serveur d\u00E9duplique (pas de 2e r\u00E9union)
   });
-  // Le timeout de 20 s déjà armé par createMeeting() reste valable.
+  // Le timeout de 20 s d\u00E9j\u00E0 arm\u00E9 par createMeeting() reste valable.
 };
 
 /**
- * handleMeetingLiveReady — Réception de meeting-live-ready.
- * la salle live est prête côté serveur, on peut faire entrer les participants.
+ * handleMeetingLiveReady(data) - Recoit le message WS "meeting-live-ready" (salle live prete cote serveur).
+ * Se contente d'un console.log d'information : aucun champ modifie, aucun signal renvoye,
+ * aucun DOM. Le createur rejoint ensuite comme les autres participants via son code ou lien,
+ * il n'y a pas de join automatique.
  */
 Meetings.prototype.handleMeetingLiveReady = function(data) {
-  console.log("📅 [MEETING] Réunion maintenant live:", data);
-  // Plus besoin de rejoindre automatiquement - le créateur rejoint comme les autres
+  console.log("\uD83D\uDCC5 [MEETING] R\u00E9union maintenant live:", data);
+  // Plus besoin de rejoindre automatiquement - le cr\u00E9ateur rejoint comme les autres
   // en utilisant son code ou lien
 };
 
-// Apporte aux 3 points d'acquisition média les périphériques choisis dans
-// l'écran de prévisualisation (sinon comportement par défaut).
+// Apporte aux 3 points d'acquisition m\u00E9dia les p\u00E9riph\u00E9riques choisis dans
+// l'\u00E9cran de pr\u00E9visualisation (sinon comportement par d\u00E9faut).
 /**
- * _mediaDeviceOptionsForMeeting — Prépare les options getUserMedia pour une réunion (audio + vidéo ou non) en tenant compte du type de réunion.
+ * _mediaDeviceOptionsForMeeting() - Extrait les peripheriques choisis a l'ecran d'apercu pour getUserMedia.
+ * Lis window.meetingMediaAdapter ; absent -> retourne {}. Sinon retourne
+ * { cameraDeviceId: adapter.selectedCamera || undefined,
+ *   microphoneDeviceId: adapter.selectedMicrophone || undefined }.
+ * Passe a acquireGroupMedia au moment du join de la salle d'attente et de la salle live.
  */
 Meetings.prototype._mediaDeviceOptionsForMeeting = function() {
   const adapter = window.meetingMediaAdapter;
@@ -310,11 +348,16 @@ Meetings.prototype._mediaDeviceOptionsForMeeting = function() {
   };
 };
 
-// Réapplique les choix micro/caméra faits en prévisualisation (ou en salle
-// d'attente) à la salle live de la réunion. Condense la logique historique
-// de handleMeetingJoined pour être partagée avec la salle d'attente.
+// R\u00E9applique les choix micro/cam\u00E9ra faits en pr\u00E9visualisation (ou en salle
+// d'attente) \u00E0 la salle live de la r\u00E9union. Condense la logique historique
+// de handleMeetingJoined pour \u00EAtre partag\u00E9e avec la salle d'attente.
 /**
- * _applyPendingMeetingMediaPreferences — Applique au flux réel les choix micro/caméra faits pendant la prévisualisation (ex: caméra déjà coupée à l'entrée).
+ * _applyPendingMeetingMediaPreferences() - Reapplique au flux de groupe les choix micro/camera faits en apercu ou en salle d'attente.
+ * Lis this.pendingMeetingMediaPreferences (null -> sortie sans rien faire). Sur
+ * this.groupLocalStream : audioTrack.enabled = microphoneEnabled et groupIsMuted mis a jour ;
+ * si groupIsVideo && !cameraEnabled -> videoTrack.enabled = false et groupIsCamOff = true.
+ * Publie l'etat local via groupPeerStates.set(myId, { micMuted, camOff, screenSharing: false })
+ * puis remet pendingMeetingMediaPreferences a null.
  */
 Meetings.prototype._applyPendingMeetingMediaPreferences = function() {
   const mediaPreferences = this.pendingMeetingMediaPreferences;
@@ -339,14 +382,20 @@ Meetings.prototype._applyPendingMeetingMediaPreferences = function() {
 };
 
 /**
- * handleMeetingJoined — CŒUR CLIENT — réception de meeting-joined.
- * configure la salle live (groupRoomId...), joint le groupe WebRTC, affiche l'écran de réunion, et bascule sur le SFU si le champ sfu est présent.
+ * handleMeetingJoined(data) - Recoit le message WS "meeting-joined" et entre dans la salle live.
+ * Stoppe la musique d'attente (+ _destroyWaitingMusicNode), envoie { type: "group-leave" }
+ * pour l'ancienne salle d'attente, ferme la vue d'attente ; pose groupIsMeeting = true,
+ * groupRoomId = data.roomId, groupIsVideo, currentMeetingId/Code/Title, meetingCreatedBy et
+ * isMeetingHost. Acquiere les medias si besoin (echec -> group-leave + sortie), applique les
+ * prefs d'apercu, limite le roster a soi-meme. Si data.sfu -> meetingSfuInfo, showMeetingScreen
+ * + joinMeetingViaSfu ; sinon arme le timeout GROUP_REQUEST_TIMEOUT_MS, envoie
+ * { type: "group-join", roomId } puis showMeetingScreen(data).
  */
 Meetings.prototype.handleMeetingJoined = async function(data) {
-  console.log("📅 [MEETING] Réunion jointe, salle live:", data.roomId);
+  console.log("\uD83D\uDCC5 [MEETING] R\u00E9union jointe, salle live:", data.roomId);
   this.stopWaitingMusicLocally();
-  // Libérer aussi le nœud audio <Audio> (sinon jusqu'à ~30 Mo retenus en RAM
-  // pendant toute la réunion).
+  // Lib\u00E9rer aussi le n\u0153ud audio <Audio> (sinon jusqu'\u00E0 ~30 Mo retenus en RAM
+  // pendant toute la r\u00E9union).
   this._destroyWaitingMusicNode();
   const previousWaitingRoom = this.meetingWaitingRoomId;
   if (previousWaitingRoom && previousWaitingRoom !== data.roomId) {
@@ -355,33 +404,33 @@ Meetings.prototype.handleMeetingJoined = async function(data) {
   }
   this.closeMeetingWaitingView();
 
-  // Marquer que c'est une réunion planifiée pour empêcher la bascule automatique
-  // vers l'écran 1-à-1 lorsqu'il ne reste qu'un autre participant dans la salle.
+  // Marquer que c'est une r\u00E9union planifi\u00E9e pour emp\u00EAcher la bascule automatique
+  // vers l'\u00E9cran 1-\u00E0-1 lorsqu'il ne reste qu'un autre participant dans la salle.
   this.groupIsMeeting = true;
   this.groupDowngradingToOneToOne = false;
   this.groupRoomId = data.roomId;
   this.groupIsVideo = !!data.isVideo;
 
-  // Stocker les infos de la réunion
-  this.currentMeetingTitle = data.title || "Réunion";
+  // Stocker les infos de la r\u00E9union
+  this.currentMeetingTitle = data.title || "R\u00E9union";
   this.currentMeetingId = data.meetingId;
     this.currentMeetingCode = data.code
     ? this.normalizeMeetingCode(data.code)
     : (this.meetingPendingCode || this.currentMeetingCode || "");
-  // Qui est l'hôte ? (créateur de la réunion)
+  // Qui est l'h\u00F4te ? (cr\u00E9ateur de la r\u00E9union)
   this.meetingCreatedBy = data.createdBy || data.hostId || null;
   this.isMeetingHost = !!(this.meetingCreatedBy && this.meetingCreatedBy === this.myId);
 
-  // Le flux de réunion doit avoir les médias du groupe prêts avant d'ouvrir
+  // Le flux de r\u00E9union doit avoir les m\u00E9dias du groupe pr\u00EAts avant d'ouvrir
   // la salle live et d'envoyer le group-join. Sans cela le client se retrouve
-  // avec un roster mais sans peer WebRTC réel, ce qui provoque la fausse
-  // sensation "personne présente" alors qu'un participant est en attente.
+  // avec un roster mais sans peer WebRTC r\u00E9el, ce qui provoque la fausse
+  // sensation "personne pr\u00E9sente" alors qu'un participant est en attente.
   if (!this.groupLocalStream) {
     try {
       await this.acquireGroupMedia(this.groupIsVideo, this._mediaDeviceOptionsForMeeting());
     } catch (error) {
-      console.error("❌ [MEETING] Impossible d'acquérir les médias de la réunion:", error);
-      this.showCallToast("Accès média impossible");
+      console.error("\u274C [MEETING] Impossible d'acqu\u00E9rir les m\u00E9dias de la r\u00E9union:", error);
+      this.showCallToast("Acc\u00E8s m\u00E9dia impossible");
       this.sendSignal({ type: "group-leave", roomId: data.roomId });
       this.groupIsMeeting = false;
       this.pendingMeetingMediaPreferences = null;
@@ -389,25 +438,25 @@ Meetings.prototype.handleMeetingJoined = async function(data) {
     }
   }
 
-  // Appliquer ici les choix faits dans l'aperçu / la salle d'attente.
+  // Appliquer ici les choix faits dans l'aper\u00E7u / la salle d'attente.
   this._applyPendingMeetingMediaPreferences();
 
-  // Préparer le roster temporaire
+  // Pr\u00E9parer le roster temporaire
   this.groupRoster = [{ userId: this.myId, state: "JOINED" }];
 
-  // ---------- SFU (LiveKit) : réunions prévues pour plus de 6 participants ----------
+  // ---------- SFU (LiveKit) : r\u00E9unions pr\u00E9vues pour plus de 6 participants ----------
   // Le serveur fournit data.sfu = { url, roomName, token, threshold } quand la
-  // réunion doit passer par le SFU. Sinon, flux mesh habituel.
+  // r\u00E9union doit passer par le SFU. Sinon, flux mesh habituel.
   if (data.sfu && data.sfu.token && window.MeetingSfu) {
     this.meetingSfuInfo = data.sfu;
-    console.log("🛰️ [MEETING] Réunion en mode SFU (LiveKit), salon:", data.sfu.roomName);
+    console.log("\uD83D\uDEF0\uFE0F [MEETING] R\u00E9union en mode SFU (LiveKit), salon:", data.sfu.roomName);
     this.showMeetingScreen(data);
     this.joinMeetingViaSfu(data);
     return;
   }
   this.meetingSfuInfo = null;
 
-  // Enchaîner sur l'appel de groupe existant
+  // Encha\u00EEner sur l'appel de groupe existant
   this.groupJoinPending = true;
   clearTimeout(this.groupRequestTimer);
   this.groupRequestTimer = setTimeout(() => {
@@ -420,27 +469,31 @@ Meetings.prototype.handleMeetingJoined = async function(data) {
     roomId: data.roomId,
   });
 
-  // Afficher l'écran de réunion spécifique (Google Meet style)
+  // Afficher l'\u00E9cran de r\u00E9union sp\u00E9cifique (Google Meet style)
   this.showMeetingScreen(data);
 };
 
 /**
- * Bascule la réunion courante vers le SFU LiveKit.
- * @param {Object} data payload de meeting-joined / meeting-sfu-switch
+ * joinMeetingViaSfu(data) - Connecte la reunion au SFU LiveKit (data.sfu sinon this.meetingSfuInfo).
+ * Sans infos sfu, token ou SDK MeetingSfu -> console.warn et retour false (repli mesh).
+ * Sinon MeetingSfu.join(sfu, { localStream: groupLocalStream, isVideo, onFailure }) : en cas
+ * d'echec de connexion SFU, toast "Connexion SFU impossible" puis envoi de
+ * { type: "group-join", roomId } si le mesh n'a pas encore ete joint.
+ * Retour : true si la connexion SFU a ete tentee.
  */
 Meetings.prototype.joinMeetingViaSfu = function(data) {
   const sfu = data.sfu || this.meetingSfuInfo;
   if (!sfu || !sfu.token || !window.MeetingSfu) {
-    console.warn("🛰️ [SFU] Infos SFU absentes — repli mesh");
+    console.warn("\uD83D\uDEF0\uFE0F [SFU] Infos SFU absentes \u2014 repli mesh");
     return false;
   }
   window.MeetingSfu.join(sfu, {
     localStream: this.groupLocalStream,
     isVideo: this.groupIsVideo,
     onFailure: () => {
-      console.warn("🛰️ [SFU] Échec — repli sur le mesh");
-      this.showCallToast("Connexion SFU impossible — bascule en mode normal");
-      // Repli mesh : envoyer le group-join si pas encore fait côté mesh.
+      console.warn("\uD83D\uDEF0\uFE0F [SFU] \u00C9chec \u2014 repli sur le mesh");
+      this.showCallToast("Connexion SFU impossible \u2014 bascule en mode normal");
+      // Repli mesh : envoyer le group-join si pas encore fait c\u00F4t\u00E9 mesh.
       if (data.roomId && this.groupRoomId === data.roomId && !this.groupJoinPending) {
         this.groupJoinPending = true;
         this.sendSignal({ type: "group-join", roomId: data.roomId });
@@ -451,18 +504,21 @@ Meetings.prototype.joinMeetingViaSfu = function(data) {
 };
 
 /**
- * Réception de meeting-sfu-switch : les participants déjà présents en mesh
- * basculent tous vers le SFU sans quitter la réunion.
- * @param {Object} data { roomId, meetingId, sfu: { url, roomName, token } }
+ * handleMeetingSfuSwitch(data) - Recoit "meeting-sfu-switch" et fait basculer le mesh vers le SFU LiveKit.
+ * Sans data.sfu, token ou SDK -> warn et reste en mesh. Sinon meetingSfuInfo = data.sfu ;
+ * envoie { type: "group-leave", roomId: groupRoomId } et closeAllGroupPeers() pour quitter
+ * le mesh SANS terminer la reunion (groupIsMeeting, groupRoomId et flux local conserves),
+ * reset du roster a soi-meme, puis showMeetingScreen({ roomId, meetingId }) et
+ * joinMeetingViaSfu(data).
  */
 Meetings.prototype.handleMeetingSfuSwitch = function(data) {
-  console.log("🛰️ [SFU] Bascule mesh → SFU demandée pour", data.meetingId);
+  console.log("\uD83D\uDEF0\uFE0F [SFU] Bascule mesh \u2192 SFU demand\u00E9e pour", data.meetingId);
   if (!data.sfu || !data.sfu.token || !window.MeetingSfu) {
-    console.warn("🛰️ [SFU] Bascule impossible (infos/manque SDK) — on reste en mesh");
+    console.warn("\uD83D\uDEF0\uFE0F [SFU] Bascule impossible (infos/manque SDK) \u2014 on reste en mesh");
     return;
   }
   this.meetingSfuInfo = data.sfu;
-  // 1) Quitter le mesh SANS terminer la réunion : on garde l'UI, l'état
+  // 1) Quitter le mesh SANS terminer la r\u00E9union : on garde l'UI, l'\u00E9tat
   //    groupIsMeeting / groupRoomId et le flux local.
   if (this.groupRoomId) {
     this.sendSignal({ type: "group-leave", roomId: this.groupRoomId });
@@ -477,25 +533,29 @@ Meetings.prototype.handleMeetingSfuSwitch = function(data) {
 };
 
 /**
- * handleMeetingReconnect — Réception de meeting-reconnect.
- * reprise après une coupure — on ré-entre dans la salle live sans refaire tout le processus.
+ * handleMeetingReconnect(data) - Recoit "meeting-reconnect" et re-entre directement dans la salle live apres une coupure.
+ * Toast "Reconnexion en cours", ferme closeMeetingScreen + closeMeetingWaitingView, puis pose
+ * groupIsMeeting = true, groupRoomId = data.roomId, groupIsVideo, currentMeetingId/Code/Title,
+ * meetingCreatedBy et isMeetingHost. Acquiere les medias si absents (echec -> toast + sortie
+ * sans group-join). Roster limite a soi-meme, arme le timeout GROUP_REQUEST_TIMEOUT_MS
+ * (echec -> finishGroupCall), envoie { type: "group-join", roomId } et showMeetingScreen(data).
  */
 Meetings.prototype.handleMeetingReconnect = async function(data) {
-  console.log("📅 [MEETING] Reconnexion à la réunion demandée:", data.roomId);
-  this.showCallToast("Reconnexion à la réunion en cours...");
+  console.log("\uD83D\uDCC5 [MEETING] Reconnexion \u00E0 la r\u00E9union demand\u00E9e:", data.roomId);
+  this.showCallToast("Reconnexion \u00E0 la r\u00E9union en cours...");
 
-  // Fermer l'écran actuel si existant
+  // Fermer l'\u00E9cran actuel si existant
   this.closeMeetingScreen();
   this.closeMeetingWaitingView();
 
-  // Marquer que c'est une réunion planifiée
+  // Marquer que c'est une r\u00E9union planifi\u00E9e
   this.groupIsMeeting = true;
   this.groupDowngradingToOneToOne = false;
   this.groupRoomId = data.roomId;
   this.groupIsVideo = !!data.isVideo;
 
-  // Stocker les infos de la réunion
-  this.currentMeetingTitle = data.title || "Réunion";
+  // Stocker les infos de la r\u00E9union
+  this.currentMeetingTitle = data.title || "R\u00E9union";
   this.currentMeetingId = data.meetingId;
     this.currentMeetingCode = data.code
     ? this.normalizeMeetingCode(data.code)
@@ -503,19 +563,19 @@ Meetings.prototype.handleMeetingReconnect = async function(data) {
   this.meetingCreatedBy = data.createdBy || data.hostId || null;
   this.isMeetingHost = !!(this.meetingCreatedBy && this.meetingCreatedBy === this.myId);
 
-  // Acquérir les médias
+  // Acqu\u00E9rir les m\u00E9dias
   if (!this.groupLocalStream) {
     try {
       await this.acquireGroupMedia(this.groupIsVideo, this._mediaDeviceOptionsForMeeting());
     } catch (error) {
-      console.error("❌ [MEETING] Impossible d'acquérir les médias:", error);
-      this.showCallToast("Accès média impossible");
+      console.error("\u274C [MEETING] Impossible d'acqu\u00E9rir les m\u00E9dias:", error);
+      this.showCallToast("Acc\u00E8s m\u00E9dia impossible");
       this.groupIsMeeting = false;
       return;
     }
   }
 
-  // Préparer le roster temporaire
+  // Pr\u00E9parer le roster temporaire
   this.groupRoster = [{ userId: this.myId, state: "JOINED" }];
 
   // Rejoindre la salle
@@ -531,37 +591,52 @@ Meetings.prototype.handleMeetingReconnect = async function(data) {
     roomId: data.roomId,
   });
 
-  // Afficher l'écran de réunion
+  // Afficher l'\u00E9cran de r\u00E9union
   this.showMeetingScreen(data);
 };
 
 /**
- * handleMeetingWaiting — Réception de meeting-waiting : réunion pas encore ouverte (ou invité approuvé avant le démarrage) → affiche la salle d'attente avec compte à rebours + musique. Si approvedByHost : ferme l'écran de demande d'accès (la réunion ne démarre PAS pour autant).
+ * handleMeetingWaiting(data) - Recoit "meeting-waiting" et affiche la salle d'attente avec compte a rebours et musique.
+ * Passe en phase WAITING ; ignore le message si deja en reunion live (groupIsMeeting && groupRoomId).
+ * Stocke meetingPendingCode et meetingPendingMeetingId. Si data.approvedByHost :
+ * meetingApprovalPending = false, retrait du DOM de this.meetingApprovalView, toast
+ * "Approuve par l'hote" (la reunion ne demarre pas pour autant). Si data.waitingRoomId est
+ * nouveau : pose groupIsMeeting/groupRoomId, acquiert les medias puis envoie
+ * { type: "group-join", roomId: waitingRoomId } (echec media non bloquant). Calibre
+ * this.clockOffset sur data.serverNow, puis showMeetingWaitingView + receiveWaitingMusic.
  */
 Meetings.prototype.handleMeetingWaiting = async function(data) {
-  console.log("📅 [MEETING] Réunion en attente, temps restant:", data.waitTimeMin, "min");
+  console.log("\uD83D\uDCC5 [MEETING] R\u00E9union en attente, temps restant:", data.waitTimeMin, "min");
   this._setMeetingPhase(Meetings.MEETING_PHASES.WAITING);
 
-  // Ne PAS écraser l'écran live si on est déjà dans la réunion
+  // Ne PAS \u00E9craser l'\u00E9cran live si on est d\u00E9j\u00E0 dans la r\u00E9union
   if (this.groupIsMeeting && this.groupRoomId) {
-    console.log("📅 [MEETING] Déjà en réunion live, on ignore meeting-waiting");
+    console.log("\uD83D\uDCC5 [MEETING] D\u00E9j\u00E0 en r\u00E9union live, on ignore meeting-waiting");
     return;
   }
 
   this.meetingPendingCode = data.code;
   this.meetingPendingMeetingId = data.meetingId;
+  // Reunion instantanee : le compte a rebours ne doit PAS auto-rejoindre a 0
+  // (scheduledAt = creation + 3 s, deja passee). L'invite attend le demarrage
+  // de l'hote ; le serveur l'admettra via handoffWaitingUsers / meeting-host-started.
+  this.meetingIsInstant = !!data.isInstant;
 
-  // Cas « approuvé par l'hôte alors que la réunion n'est pas encore démarrée » :
-  // on ferme l'écran de demande d'accès (le participant passe en salle d'attente,
-  // la réunion ne démarre PAS tant que l'hôte n'a pas cliqué sur « Démarrer »).
+  // Cas \u00AB approuv\u00E9 par l'h\u00F4te alors que la r\u00E9union n'est pas encore d\u00E9marr\u00E9e \u00BB :
+  // on ferme l'\u00E9cran de demande d'acc\u00E8s (le participant passe en salle d'attente,
+  // la r\u00E9union ne d\u00E9marre PAS tant que l'h\u00F4te n'a pas cliqu\u00E9 sur \u00AB D\u00E9marrer \u00BB).
   if (data.approvedByHost) {
     this.meetingApprovalPending = false;
+    // L'hote a approuve AVANT le demarrage : l'invite n'ouvre jamais la salle
+    // lui-meme, meme a l'heure scheduledAt. Il entrera quand l'hote demarrera
+    // (handoffWaitingUsers au join de l'hote, ou meeting-host-started).
+    this.meetingWaitForHost = true;
     if (this.meetingApprovalView) {
       this.meetingApprovalView.remove();
       this.meetingApprovalView = null;
     }
     if (typeof this.showCallToast === "function") {
-      this.showCallToast("Approuvé par l'hôte — en salle d'attente");
+      this.showCallToast("Approuv\u00E9 par l'h\u00F4te \u2014 en salle d'attente");
     }
   }
 
@@ -575,19 +650,19 @@ Meetings.prototype.handleMeetingWaiting = async function(data) {
     try {
       if (!this.groupLocalStream) {
         await this.acquireGroupMedia(this.groupIsVideo, this._mediaDeviceOptionsForMeeting());
-        // Respecter micro/caméra choisis en prévisualisation pendant l'attente
+        // Respecter micro/cam\u00E9ra choisis en pr\u00E9visualisation pendant l'attente
         this._applyPendingMeetingMediaPreferences();
       }
       this.sendSignal({ type: "group-join", roomId: data.waitingRoomId });
     } catch (error) {
       console.warn("[MEETING] Waiting media unavailable:", error);
-      // L'utilisateur peut quand même attendre sans caméra ni micro
+      // L'utilisateur peut quand m\u00EAme attendre sans cam\u00E9ra ni micro
     }
   }
 
   if (data.serverNow) {
     this.clockOffset = data.serverNow - Date.now();
-    console.log("🕐 Décalage d'horloge:", this.clockOffset, "ms");
+    console.log("\uD83D\uDD50 D\u00E9calage d'horloge:", this.clockOffset, "ms");
   }
 
   this.showMeetingWaitingView(data);
@@ -597,20 +672,27 @@ Meetings.prototype.handleMeetingWaiting = async function(data) {
 };
 
 // ===== LECTEUR DE MUSIQUE D'ATTENTE =====
-// Playlist transmise par l'hôte, lecture locale chez chaque participant.
+// Playlist transmise par l'h\u00F4te, lecture locale chez chaque participant.
 // - passage automatique au morceau suivant + boucle de playlist
-// - progression, volume, pause/reprise (contrôles 100% locaux)
-// - gestion de l'autoplay refusé (bouton "Activer la musique", pas de faux état)
+// - progression, volume, pause/reprise (contr\u00F4les 100% locaux)
+// - gestion de l'autoplay refus\u00E9 (bouton "Activer la musique", pas de faux \u00E9tat)
 // - synchronisation approximative via syncAt (horodatage serveur) + clockOffset
-// - libération complète des ressources audio à l'arrêt
+// - lib\u00E9ration compl\u00E8te des ressources audio \u00E0 l'arr\u00EAt
 /**
- * receiveWaitingMusic — Reçoit la playlist de musique d'attente de l'hôte (dataURL ou URLs) et démarre la lecture locale synchronisée (syncAt + clockOffset).
+ * receiveWaitingMusic(music) - Recoit la playlist du serveur et lance la lecture locale synchronisee.
+ * Accepte tracks[].url (resolue en URL absolue sur HTTP_SERVER_URL) ou l'ancien format
+ * tracks[].dataUrl ; aucune piste ou waitingMusicStoppedForMeeting -> sortie sans rien faire.
+ * Detruit le noeud audio courant (_destroyWaitingMusicNode) puis pose waitingMusicTracks,
+ * waitingMusicTrackIndex = 0, waitingMusicDataUrl/Title et remet LocallyEnabled = true,
+ * LocallyPaused = false, Blocked = false. Calcule waitingMusicPendingSeekSec depuis
+ * music.syncAt et this.clockOffset (garde-fou : au-dela de 2 h on repart du debut), puis
+ * renderWaitingMusicPlaylist + updateWaitingMusicControls + playWaitingMusicLocally(seek).
  */
 Meetings.prototype.receiveWaitingMusic = function(music) {
-  // DEUX FORMATS ACCEPTÉS :
-  // - ancien : tracks[].dataUrl (data:audio/...;base64) — ne circule plus
-  //   depuis que le serveur diffuse des URLs légères (anti-blocage).
-  // - nouveau : tracks[].url (chemin relatif du flux HTTP) : on le résout
+  // DEUX FORMATS ACCEPT\u00C9S :
+  // - ancien : tracks[].dataUrl (data:audio/...;base64) \u2014 ne circule plus
+  //   depuis que le serveur diffuse des URLs l\u00E9g\u00E8res (anti-blocage).
+  // - nouveau : tracks[].url (chemin relatif du flux HTTP) : on le r\u00E9sout
   //   en URL absolue pour la lecture Audio.
   const HTTP_BASE = (CallManager.HTTP_SERVER_URL || "").replace(/\/$/, "");
   const rawTracks = Array.isArray(music?.tracks) && music.tracks.length
@@ -624,7 +706,7 @@ Meetings.prototype.receiveWaitingMusic = function(music) {
     return src ? { dataUrl: src, name: t.name, duration: t.duration || 0 } : null;
   }).filter(Boolean);
   if (!tracks.length || this.waitingMusicStoppedForMeeting) return;
-  // Nouvelle playlist (ou arrivée tardive) : repartir du début proprement
+  // Nouvelle playlist (ou arriv\u00E9e tardive) : repartir du d\u00E9but proprement
   this._destroyWaitingMusicNode();
   this.waitingMusicTracks = tracks;
   this.waitingMusicTrackIndex = 0;
@@ -633,14 +715,14 @@ Meetings.prototype.receiveWaitingMusic = function(music) {
   this.waitingMusicLocallyEnabled = true;
   this.waitingMusicLocallyPaused = false;
   this.waitingMusicBlocked = false;
-  // Synchronisation approximative : position de lecture calculée depuis
-  // l'horodatage serveur (syncAt) et le décalage d'horloge mesuré (clockOffset).
+  // Synchronisation approximative : position de lecture calcul\u00E9e depuis
+  // l'horodatage serveur (syncAt) et le d\u00E9calage d'horloge mesur\u00E9 (clockOffset).
   const syncAt = music?.syncAt ? Number(music.syncAt) : null;
   this.waitingMusicPendingSeekSec = 0;
   if (syncAt) {
     const nowSync = Date.now() + (this.clockOffset || 0);
     const elapsed = Math.max(0, (nowSync - syncAt) / 1000);
-    // Garde-fou : au-delà de 2 h on repart simplement du début
+    // Garde-fou : au-del\u00E0 de 2 h on repart simplement du d\u00E9but
     this.waitingMusicPendingSeekSec = elapsed > 7200 ? 0 : elapsed;
   }
   this.renderWaitingMusicPlaylist();
@@ -649,7 +731,10 @@ Meetings.prototype.receiveWaitingMusic = function(music) {
 };
 
 /**
- * _ensureWaitingMusicAudio — Crée l'unique élément <audio> de la musique d'attente s'il n'existe pas encore (un seul nœud, jamais de doublon).
+ * _ensureWaitingMusicAudio() - Cree (ou retourne) l'unique element Audio de la musique d'attente.
+ * Si this.waitingMusicAudio existe deja -> retourne-le tel quel (jamais de doublon).
+ * Sinon : new Audio() avec preload = "auto" et volume = waitingMusicVolume (ou 1 par defaut),
+ * stocke dans this.waitingMusicAudio et retourne-le.
  */
 Meetings.prototype._ensureWaitingMusicAudio = function() {
   if (this.waitingMusicAudio) return this.waitingMusicAudio;
@@ -660,9 +745,15 @@ Meetings.prototype._ensureWaitingMusicAudio = function() {
   return audio;
 };
 
-// Lecture locale. `seekSec` optionnel : position de départ (synchronisation).
+// Lecture locale. `seekSec` optionnel : position de d\u00E9part (synchronisation).
 /**
- * playWaitingMusicLocally — Démarre/reprend la lecture locale du morceau courant. Gère le refus d'autoplay (bouton « Activer la musique ») et la synchronisation serveur.
+ * playWaitingMusicLocally(seekSec = 0) - Lance ou reprend la lecture locale du morceau courant (effet strictement local).
+ * Sans piste -> sortie. Installe une fois les ecouteurs du noeud audio : "ended" ->
+ * _advanceWaitingTrack(true), "timeupdate" -> _updateWaitingMusicProgress, "loadedmetadata"
+ * -> applique waitingMusicPendingSeekSec puis le remet a 0, "error" -> morceau suivant.
+ * Change audio.src si different, sinon applique seekSec directement. audio.play() : echec
+ * d'autoplay (NotAllowedError/NotSupportedError) -> waitingMusicBlocked = true et
+ * LocallyPaused = true, l'UI affichera "Activer la musique". Finit par updateWaitingMusicControls.
  */
 Meetings.prototype.playWaitingMusicLocally = async function(seekSec = 0) {
   const tracks = this.waitingMusicTracks || [];
@@ -672,7 +763,7 @@ Meetings.prototype.playWaitingMusicLocally = async function(seekSec = 0) {
   const audio = this._ensureWaitingMusicAudio();
   this.waitingMusicTrackIndex = index;
 
-  // Écouteurs installés une fois (le ouï-dire "ended" avance la playlist)
+  // \u00C9couteurs install\u00E9s une fois (le ou\u00EF-dire "ended" avance la playlist)
   if (!audio.dataset.cmWired) {
     audio.dataset.cmWired = "1";
     audio.addEventListener("ended", () => {
@@ -680,7 +771,7 @@ Meetings.prototype.playWaitingMusicLocally = async function(seekSec = 0) {
     });
     audio.addEventListener("timeupdate", () => this._updateWaitingMusicProgress());
     audio.addEventListener("loadedmetadata", () => {
-      // Appliquer la position de synchronisation dès que la durée est connue
+      // Appliquer la position de synchronisation d\u00E8s que la dur\u00E9e est connue
       if (this.waitingMusicPendingSeekSec > 0 && isFinite(audio.duration)) {
         try { audio.currentTime = this.waitingMusicPendingSeekSec % Math.max(audio.duration, 1); } catch (e) {}
       }
@@ -708,9 +799,9 @@ Meetings.prototype.playWaitingMusicLocally = async function(seekSec = 0) {
     this.waitingMusicBlocked = false;
   } catch (err) {
     if (err && (err.name === "NotAllowedError" || err.name === "NotSupportedError" || /permission/i.test(err.message || ""))) {
-      // Autoplay refusé par le navigateur / WebView : NE PAS mentir sur l'état.
-      // Un bouton "Activer la musique" s'affiche ; le prochain geste utilisateur débloque.
-      console.warn("[MEETING] Lecture musique bloquée par l'autoplay :", err.name);
+      // Autoplay refus\u00E9 par le navigateur / WebView : NE PAS mentir sur l'\u00E9tat.
+      // Un bouton "Activer la musique" s'affiche ; le prochain geste utilisateur d\u00E9bloque.
+      console.warn("[MEETING] Lecture musique bloqu\u00E9e par l'autoplay :", err.name);
       this.waitingMusicBlocked = true;
       this.waitingMusicLocallyPaused = true;
     } else {
@@ -724,16 +815,21 @@ Meetings.prototype.playWaitingMusicLocally = async function(seekSec = 0) {
 
 // Avance d'un morceau (boucle de playlist). `auto` = fin ou erreur du morceau.
 /**
- * _advanceWaitingTrack — Passe automatiquement au morceau suivant (et boucle la playlist) à la fin d'un morceau, puis replanifie la progression.
+ * _advanceWaitingTrack(auto = false) - Passe au morceau suivant et boucle la playlist.
+ * Sans piste -> sortie. Incremente waitingMusicTrackIndex modulo la longueur de la playlist,
+ * puis playWaitingMusicLocally(0). Si la lecture repart en echec d'autoplay
+ * (waitingMusicBlocked) alors qu'elle tournait avant (wasPlaying), updateWaitingMusicControls
+ * reaffiche le bouton "Activer la musique" au lieu de retenter en boucle. Appelle par les
+ * evenements "ended" et "error" du noeud audio.
  */
 Meetings.prototype._advanceWaitingTrack = function(auto = false) {
   const tracks = this.waitingMusicTracks || [];
   if (!tracks.length) return;
   const wasPlaying = this.waitingMusicLocallyEnabled && !this.waitingMusicLocallyPaused;
   this.waitingMusicTrackIndex = ((this.waitingMusicTrackIndex || 0) + 1) % tracks.length;
-  // Autoplay autorisé seulement si la lecture était déjà en cours (geste utilisateur
-  // antérieur) : après "ended" le navigateur accepte en général ; en cas d'erreur
-  // d'autoplay, passer en mode "bloqué" sans boucle infinie.
+  // Autoplay autoris\u00E9 seulement si la lecture \u00E9tait d\u00E9j\u00E0 en cours (geste utilisateur
+  // ant\u00E9rieur) : apr\u00E8s "ended" le navigateur accepte en g\u00E9n\u00E9ral ; en cas d'erreur
+  // d'autoplay, passer en mode "bloqu\u00E9" sans boucle infinie.
   this.playWaitingMusicLocally(0).then(() => {
     if (this.waitingMusicBlocked && wasPlaying) {
       // Re-tentative unique via geste : l'UI affichera "Activer la musique"
@@ -743,20 +839,29 @@ Meetings.prototype._advanceWaitingTrack = function(auto = false) {
 };
 
 /**
- * pauseWaitingMusicLocally — Met en PAUSE la lecture locale — contrôle 100 % local, n'affecte pas les autres participants.
+ * pauseWaitingMusicLocally() - Met en pause la lecture locale de la musique d'attente (effet strictement local).
+ * Pose waitingMusicLocallyPaused = true et appelle pause() sur this.waitingMusicAudio
+ * (erreurs avalees) ; waitingMusicLocallyEnabled reste true (en pause, pas coupe). La playlist
+ * et l'index du morceau ne changent pas, les autres participants ne sont pas informes.
+ * Finit par updateWaitingMusicControls : le bouton passe en "Reprendre la musique".
  */
 Meetings.prototype.pauseWaitingMusicLocally = function() {
   this.waitingMusicLocallyPaused = true;
   if (this.waitingMusicAudio) {
     try { this.waitingMusicAudio.pause(); } catch (e) {}
   }
-  this.waitingMusicLocallyEnabled = true; // en pause, pas coupé
+  this.waitingMusicLocallyEnabled = true; // en pause, pas coup\u00E9
   this.updateWaitingMusicControls();
 };
 
-// Détruit complètement le nœud audio et libère ses ressources.
+// D\u00E9truit compl\u00E8tement le n\u0153ud audio et lib\u00E8re ses ressources.
 /**
- * _destroyWaitingMusicNode — Libère complètement le nœud audio (src vide, listeners retirés, référence nulle) pour éviter toute fuite mémoire.
+ * _destroyWaitingMusicNode() - Detruit le noeud Audio de la musique d'attente et libere ses ressources.
+ * Si this.waitingMusicAudio existe : pause(), removeAttribute("src") puis load() pour arreter
+ * lecture et telechargement, puis this.waitingMusicAudio = null (erreurs avalees). Contrairement
+ * a stopWaitingMusicLocally, le noeud n'est plus reelouable : il sera recree par
+ * _ensureWaitingMusicAudio. Appelle par receiveWaitingMusic (nouvelle playlist),
+ * handleMeetingJoined et removeWaitingTrack quand la playlist devient vide.
  */
 Meetings.prototype._destroyWaitingMusicNode = function() {
   if (this.waitingMusicAudio) {
@@ -770,8 +875,12 @@ Meetings.prototype._destroyWaitingMusicNode = function() {
 };
 
 /**
- * stopWaitingMusicLocally — Arrête la musique localement.
- * soit l'hôte l'a stoppée pour tous, soit je quitte la salle d'attente.
+ * stopWaitingMusicLocally() - Arrete la lecture locale de la musique d'attente sans detruire le noeud audio.
+ * Pause sur this.waitingMusicAudio et remise a currentTime = 0 (erreurs avalees), puis
+ * waitingMusicLocallyEnabled = false, waitingMusicLocallyPaused = false,
+ * waitingMusicTrackIndex = 0. La playlist (waitingMusicTracks) est conservee et le noeud
+ * reste utilisable. Appelle a la sortie de la salle d'attente, au stop de l'hote et
+ * dans handleMeetingJoined. Finit par updateWaitingMusicControls.
  */
 Meetings.prototype.stopWaitingMusicLocally = function() {
   if (this.waitingMusicAudio) {
@@ -787,7 +896,11 @@ Meetings.prototype.stopWaitingMusicLocally = function() {
 };
 
 /**
- * setWaitingMusicVolume — Règle le volume local de la musique d'attente (curseur des contrôles).
+ * setWaitingMusicVolume(volume) - Applique le volume local de la musique d'attente (curseur des controles).
+ * Convertit volume en nombre borne [0, 1] ; NaN -> sortie sans rien faire. Sinon pose
+ * this.waitingMusicVolume = v et, si le noeud audio existe, waitingMusicAudio.volume = v
+ * (effet immediat, sans relancer la lecture). Finit par updateWaitingMusicControls pour
+ * resynchroniser l'affichage du curseur.
  */
 Meetings.prototype.setWaitingMusicVolume = function(volume) {
   const v = Math.min(1, Math.max(0, Number(volume)));
@@ -799,8 +912,11 @@ Meetings.prototype.setWaitingMusicVolume = function(volume) {
 
 // L'utilisateur accepte la lecture depuis un geste (anti-autoplay)
 /**
- * unlockWaitingMusic — Contourne le blocage autoplay du navigateur.
- * (re)démarre la lecture après une interaction utilisateur explicite.
+ * unlockWaitingMusic() - Debloque la lecture refusee par la politique d'autoplay grace a un geste utilisateur.
+ * Remet waitingMusicBlocked = false, waitingMusicLocallyEnabled = true,
+ * waitingMusicLocallyPaused = false, puis relance playWaitingMusicLocally(0) depuis le debut.
+ * Appelle depuis le bouton "Activer la musique" affiche par updateWaitingMusicControls et
+ * depuis toggleWaitingMusicLocally quand waitingMusicBlocked vaut true.
  */
 Meetings.prototype.unlockWaitingMusic = function() {
   this.waitingMusicBlocked = false;
@@ -809,14 +925,17 @@ Meetings.prototype.unlockWaitingMusic = function() {
   this.playWaitingMusicLocally(0);
 };
 
-// Toggle local : lecture ↔ pause (couper CHEZ MOI n'arrête pas chez les autres)
+// Toggle local : lecture \u2194 pause (couper CHEZ MOI n'arr\u00EAte pas chez les autres)
 /**
- * toggleWaitingMusicLocally — Bouton play/pause local de la musique d'attente.
- * bascule entre lecture et pause.
+ * toggleWaitingMusicLocally() - Bascule la musique d'attente entre lecture et pause, uniquement chez moi.
+ * Si waitingMusicBlocked (autoplay refuse) -> unlockWaitingMusic() et sortie : le tap sert
+ * de geste utilisateur attendu par le navigateur. Sinon si lecture en cours
+ * (LocallyEnabled && !LocallyPaused) -> pauseWaitingMusicLocally(), sinon
+ * -> playWaitingMusicLocally(0) (debut ou reprise).
  */
 Meetings.prototype.toggleWaitingMusicLocally = function() {
   if (this.waitingMusicBlocked) {
-    // Autoplay refusé : le tap sur le bouton est le geste utilisateur attendu
+    // Autoplay refus\u00E9 : le tap sur le bouton est le geste utilisateur attendu
     this.unlockWaitingMusic();
     return;
   }
@@ -827,12 +946,19 @@ Meetings.prototype.toggleWaitingMusicLocally = function() {
   }
 };
 
-// Sélection des musiques par l'hôte : validation type / taille / décodage,
-// ajout à la playlist, lecture locale et diffusion aux participants.
-Meetings.WAITING_MUSIC_MAX_PER_FILE_BYTES = 30 * 1024 * 1024;  // 30 Mo / morceau (MP3 320 kbps ≈ 4 min, WAV courts)
-Meetings.WAITING_MUSIC_MAX_TOTAL_BYTES = 100 * 1024 * 1024;    // 100 Mo total (≈ 10 MP3)
+// S\u00E9lection des musiques par l'h\u00F4te : validation type / taille / d\u00E9codage,
+// ajout \u00E0 la playlist, lecture locale et diffusion aux participants.
+Meetings.WAITING_MUSIC_MAX_PER_FILE_BYTES = 30 * 1024 * 1024;  // 30 Mo / morceau (MP3 320 kbps \u2248 4 min, WAV courts)
+Meetings.WAITING_MUSIC_MAX_TOTAL_BYTES = 100 * 1024 * 1024;    // 100 Mo total (\u2248 10 MP3)
 /**
- * selectWaitingMusic — (Hôte) ouvre le sélecteur de fichiers audio, vérifie type et taille, puis lance l'upload et la diffusion en salle d'attente.
+ * selectWaitingMusic(fileList) - (Hote) valide et ajoute des fichiers audio a la playlist d'attente.
+ * Rejette (toast + arret) : format non audio (MIME ou extension mp3/wav/opus/...), fichier
+ * > 30 Mo (WAITING_MUSIC_MAX_PER_FILE_BYTES) ou playlist > 100 Mo au total
+ * (WAITING_MUSIC_MAX_TOTAL_BYTES). Deduplique par nom + taille, lit chaque File en dataURL
+ * (FileReader), verifie la duree via un Audio de test (illisible ou > 15 min -> ignore avec
+ * toast). Puis met a jour waitingMusicTracks/Index/DataUrl/Title, remet
+ * waitingMusicStoppedForMeeting = false, lance playWaitingMusicLocally(0) puis
+ * _broadcastWaitingMusicPlaylist() pour diffuser la playlist aux participants.
  */
 Meetings.prototype.selectWaitingMusic = async function(fileList) {
   const files = Array.from(fileList || []);
@@ -846,10 +972,10 @@ Meetings.prototype.selectWaitingMusic = async function(fileList) {
     return;
   }
 
-  // 2) Validation de la taille (évite de saturer la WS et la RAM du serveur)
+  // 2) Validation de la taille (\u00E9vite de saturer la WS et la RAM du serveur)
   for (const file of files) {
     if (file.size > Meetings.WAITING_MUSIC_MAX_PER_FILE_BYTES) {
-      this.showCallToast(`« ${file.name} » dépasse 30 Mo — non ajouté`);
+      this.showCallToast(`\u00AB ${file.name} \u00BB d\u00E9passe 30 Mo \u2014 non ajout\u00E9`);
       return;
     }
   }
@@ -861,9 +987,9 @@ Meetings.prototype.selectWaitingMusic = async function(fileList) {
     return;
   }
 
-  // 3) Décodage en dataURL + vérification de décodabilité (durée lisible)
+  // 3) D\u00E9codage en dataURL + v\u00E9rification de d\u00E9codabilit\u00E9 (dur\u00E9e lisible)
   const existingTracks = this.waitingMusicTracks || [];
-  this.showCallToast("Lecture des fichiers audio…");
+  this.showCallToast("Lecture des fichiers audio\u2026");
   for (const file of files) {
     const existing = existingTracks.some((t) => t.name === file.name && t.fileSize === file.size);
     if (existing) continue;
@@ -874,7 +1000,7 @@ Meetings.prototype.selectWaitingMusic = async function(fileList) {
         reader.onerror = () => reject(new Error("read error"));
         reader.readAsDataURL(file);
       });
-      // Vérifier que le navigateur sait décoder le fichier et récupérer la durée
+      // V\u00E9rifier que le navigateur sait d\u00E9coder le fichier et r\u00E9cup\u00E9rer la dur\u00E9e
       const duration = await new Promise((resolve) => {
         const probe = new Audio();
         const done = (value) => { probe.removeAttribute("src"); probe.load(); resolve(value); };
@@ -885,16 +1011,16 @@ Meetings.prototype.selectWaitingMusic = async function(fileList) {
         setTimeout(() => done(-1), 8000);
       });
       if (duration === -1) {
-        this.showCallToast(`« ${file.name} » illisible — ignoré`);
+        this.showCallToast(`\u00AB ${file.name} \u00BB illisible \u2014 ignor\u00E9`);
         continue;
       }
       if (duration > 15 * 60) {
-        this.showCallToast(`« ${file.name} » dépasse 15 min — ignoré`);
+        this.showCallToast(`\u00AB ${file.name} \u00BB d\u00E9passe 15 min \u2014 ignor\u00E9`);
         continue;
       }
       existingTracks.push({ dataUrl, name: file.name, fileSize: file.size, duration: Math.round(duration) });
     } catch (error) {
-      console.warn("[MEETING] Fichier audio ignoré:", file.name, error);
+      console.warn("[MEETING] Fichier audio ignor\u00E9:", file.name, error);
     }
   }
 
@@ -916,21 +1042,25 @@ Meetings.prototype.selectWaitingMusic = async function(fileList) {
   this.waitingMusicTitle = current?.name || "Musique d'attente";
   this.waitingMusicStoppedForMeeting = false;
   this.updateWaitingMusicControls();
-  // Lecture locale immédiate pour l'hôte, puis diffusion synchronisée
+  // Lecture locale imm\u00E9diate pour l'h\u00F4te, puis diffusion synchronis\u00E9e
   this.playWaitingMusicLocally(0).then(() => this._broadcastWaitingMusicPlaylist());
 };
 
-// Message serveur : playlist à jour (set) ou arrêt collectif (stop)
+// Message serveur : playlist \u00E0 jour (set) ou arr\u00EAt collectif (stop)
 /**
- * handleWaitingMusicMessage — Aiguille les messages de musique reçus du serveur.
- * meeting-waiting-music-set (nouvelle playlist) ou -stop (arrêt).
+ * handleWaitingMusicMessage(data) - Traite les messages serveur de musique d'attente.
+ * Ignore le message si data.meetingId ne correspond pas a meetingPendingMeetingId.
+ * "meeting-waiting-music-set" : anti-echo (clientOnly, comparaison par nom de morceau et
+ * waitingMusicLastSyncAt/syncAt) puis receiveWaitingMusic(data) recharge la playlist.
+ * "meeting-waiting-music-stop" : _broadcastWaitingMusicStop() purge localement la playlist
+ * (noeud audio detruit, champs reinitialises, UI rafraichie).
  */
 Meetings.prototype.handleWaitingMusicMessage = function(data) {
   if (data.meetingId && this.meetingPendingMeetingId && data.meetingId !== this.meetingPendingMeetingId) return;
   if (data.type === "meeting-waiting-music-set") {
-    // L'hôte reçoit son propre écho : pas d'écrasement brutal si identique.
-    // NB : l'écho du serveur contient désormais des URLs HTTP (payload léger),
-    // pas les dataUrls locaux de l'hôte — on compare donc par NOM de morceau.
+    // L'h\u00F4te re\u00E7oit son propre \u00E9cho : pas d'\u00E9crasement brutal si identique.
+    // NB : l'\u00E9cho du serveur contient d\u00E9sormais des URLs HTTP (payload l\u00E9ger),
+    // pas les dataUrls locaux de l'h\u00F4te \u2014 on compare donc par NOM de morceau.
     const incoming = Array.isArray(data.tracks) ? data.tracks : [];
     const current = this.waitingMusicTracks || [];
     if (data.clientOnly) return;
@@ -944,12 +1074,16 @@ Meetings.prototype.handleWaitingMusicMessage = function(data) {
     this.receiveWaitingMusic(data);
   }
   if (data.type === "meeting-waiting-music-stop") {
-    this._broadcastWaitingMusicStop(); // purge complète + libération ressources
+    this._broadcastWaitingMusicStop(); // purge compl\u00E8te + lib\u00E9ration ressources
   }
 };
 
 /**
- * _updateWaitingMusicProgress — Met à jour la barre de progression et le temps affiché du morceau en cours de lecture.
+ * _updateWaitingMusicProgress() - Rafraichit la barre de progression du morceau en lecture locale.
+ * Appellee sur l'evenement "timeupdate" de this.waitingMusicAudio : positionne la largeur de
+ * #waiting-music-progress-fill en % de currentTime/duration, ecrit #waiting-music-current-time
+ * et #waiting-music-total-time au format m:ss ("--:--" si duree inconnue).
+ * Sort immediatement si aucun lecteur audio actif.
  */
 Meetings.prototype._updateWaitingMusicProgress = function() {
   const audio = this.waitingMusicAudio;
@@ -971,11 +1105,16 @@ Meetings.prototype._updateWaitingMusicProgress = function() {
 };
 
 /**
- * updateWaitingMusicControls — Rafraîchit l'état des contrôles musique (bouton play/pause, index du morceau, volume) selon l'état réel du lecteur.
+ * updateWaitingMusicControls() - Synchronise tous les controles UI de la musique d'attente avec l'etat reel.
+ * Titre dans #meeting-waiting-music-title ; bouton #meeting-waiting-music-toggle (classe "playing",
+ * libelle Pause/Reprendre ou "Activer la musique" si waitingMusicBlocked) ; #meeting-waiting-music-stop-all
+ * et -stop-local (disabled), #waiting-music-track-pos (i/N), #waiting-music-volume (sauf focus clavier),
+ * statut #waiting-music-status (classe waiting-music-blocked + texte selon pause/bloque/en cours).
+ * Termine par renderWaitingMusicPlaylist().
  */
 Meetings.prototype.updateWaitingMusicControls = function() {
   const title = document.getElementById("meeting-waiting-music-title");
-  if (title) title.textContent = this.waitingMusicTitle || "Aucune musique sélectionnée";
+  if (title) title.textContent = this.waitingMusicTitle || "Aucune musique s\u00E9lectionn\u00E9e";
   const hasTracks = (this.waitingMusicTracks || []).length > 0;
 
   const toggle = document.getElementById("meeting-waiting-music-toggle");
@@ -986,11 +1125,11 @@ Meetings.prototype.updateWaitingMusicControls = function() {
       !!(this.waitingMusicLocallyEnabled && !this.waitingMusicLocallyPaused && !this.waitingMusicBlocked),
     );
     if (this.waitingMusicBlocked) {
-      toggle.textContent = "🔊 Activer la musique";
+      toggle.textContent = "\uD83D\uDD0A Activer la musique";
     } else if (this.waitingMusicLocallyEnabled && !this.waitingMusicLocallyPaused) {
-      toggle.textContent = "⏸ Pause (chez moi)";
+      toggle.textContent = "\u23F8 Pause (chez moi)";
     } else {
-      toggle.textContent = "▶︎ Reprendre la musique";
+      toggle.textContent = "\u25B6\uFE0E Reprendre la musique";
     }
   }
 
@@ -1008,7 +1147,7 @@ Meetings.prototype.updateWaitingMusicControls = function() {
     volume.value = String(typeof this.waitingMusicVolume === "number" ? this.waitingMusicVolume : 1);
   }
 
-  // État visible : en pause / bloqué, la barre de progression se fige mais ne
+  // \u00C9tat visible : en pause / bloqu\u00E9, la barre de progression se fige mais ne
   // donne pas la fausse impression que la musique tourne.
   const status = document.getElementById("waiting-music-status");
   if (status) {
@@ -1016,7 +1155,7 @@ Meetings.prototype.updateWaitingMusicControls = function() {
     if (!hasTracks) {
       status.textContent = "";
     } else if (this.waitingMusicBlocked) {
-      status.textContent = "Lecture bloquée par le navigateur — appuyez sur « Activer la musique »";
+      status.textContent = "Lecture bloqu\u00E9e par le navigateur \u2014 appuyez sur \u00AB Activer la musique \u00BB";
     } else if (this.waitingMusicLocallyPaused) {
       status.textContent = "Musique en pause chez vous";
     } else {
@@ -1026,11 +1165,14 @@ Meetings.prototype.updateWaitingMusicControls = function() {
   this.renderWaitingMusicPlaylist();
 };
 
-// Rend la playlist dans le(s) conteneur(s) présents à l'écran (hôte uniquement
-// en édition, participants en lecture seule).
+// Rend la playlist dans le(s) conteneur(s) pr\u00E9sents \u00E0 l'\u00E9cran (h\u00F4te uniquement
+// en \u00E9dition, participants en lecture seule).
 /**
- * renderWaitingMusicPlaylist — Dessine la playlist dans l'UI.
- * liste des morceaux avec réordonnancement (drag) et suppression (côté hôte).
+ * renderWaitingMusicPlaylist() - Regenerate la liste <li> de la playlist dans #waiting-music-playlist.
+ * Vide le conteneur si aucune piste. Marque la piste courante (classe "now-playing", icone fa-music
+ * animee si lecture locale en cours). Cote hote (presence de #waiting-music-file) ajoute les boutons
+ * up/down/remove (data-music-action, fleches desactivees aux bornes). Noms echappes via
+ * window.escapeHtml. La liaison des clics est faite par _bindWaitingMusicPlaylist.
  */
 Meetings.prototype.renderWaitingMusicPlaylist = function() {
   const list = document.getElementById("waiting-music-playlist");
@@ -1057,7 +1199,11 @@ Meetings.prototype.renderWaitingMusicPlaylist = function() {
 };
 
 /**
- * _bindWaitingMusicPlaylist — Relie les événements de la playlist (clics, drag & drop, suppression) aux handlers correspondants.
+ * _bindWaitingMusicPlaylist(list) - Branche une seule fois les clics sur la liste de la playlist.
+ * Pose list.dataset.bound = "1" pour eviter les doublons d'ecouteurs. Boutons data-music-action :
+ * up/down -> moveWaitingTrack(index, -1 ou 1), remove -> removeWaitingTrack(index). Tap sur une
+ * ligne autre que la piste courante : waitingMusicTrackIndex = index puis playWaitingMusicLocally(0)
+ * pour la lire immediatement.
  */
 Meetings.prototype._bindWaitingMusicPlaylist = function(list) {
   if (!list || list.dataset.bound) return;
@@ -1074,7 +1220,7 @@ Meetings.prototype._bindWaitingMusicPlaylist = function(list) {
       event.stopPropagation();
       return;
     }
-    // Tap sur un morceau : le lire immédiatement
+    // Tap sur un morceau : le lire imm\u00E9diatement
     if (index !== this.waitingMusicTrackIndex) {
       this.waitingMusicTrackIndex = index;
       this.playWaitingMusicLocally(0);
@@ -1082,9 +1228,12 @@ Meetings.prototype._bindWaitingMusicPlaylist = function(list) {
   });
 };
 
-// Réordonner (hôte) : déplacer le morceau et diffuser la nouvelle playlist
+// R\u00E9ordonner (h\u00F4te) : d\u00E9placer le morceau et diffuser la nouvelle playlist
 /**
- * moveWaitingTrack — (Hôte) déplace un morceau dans l'ordre de la playlist, puis rebroadcast la nouvelle playlist à tous.
+ * moveWaitingTrack(index, direction) - (Hote) Echange le morceau index avec son voisin (direction -1 ou +1).
+ * Recalcule waitingMusicTrackIndex en retrouvant dans la playlist le dataUrl actuellement charge dans
+ * waitingMusicAudio.src (fallback 0). Sortie sans effet si playlist vide ou cible hors bornes.
+ * Puis _broadcastWaitingMusicPlaylist() (diffusion aux participants) et updateWaitingMusicControls().
  */
 Meetings.prototype.moveWaitingTrack = function(index, direction) {
   const tracks = this.waitingMusicTracks;
@@ -1101,7 +1250,11 @@ Meetings.prototype.moveWaitingTrack = function(index, direction) {
 };
 
 /**
- * removeWaitingTrack — (Hôte) retire un morceau de la playlist, puis rebroadcast la playlist mise à jour.
+ * removeWaitingTrack(index) - (Hote) Retire le morceau index de waitingMusicTracks et rediffuse.
+ * Si la playlist devient vide : _destroyWaitingMusicNode(), champs reinitialises, titre "Aucune
+ * musique selectionnee", _broadcastWaitingMusicStop(). Si le morceau supprime etait en lecture :
+ * recale waitingMusicTrackIndex, detruit le noeud et relance playWaitingMusicLocally(0) si la lecture
+ * etait active. Sinon simple splice puis _broadcastWaitingMusicPlaylist() et updateWaitingMusicControls().
  */
 Meetings.prototype.removeWaitingTrack = function(index) {
   const tracks = this.waitingMusicTracks;
@@ -1113,7 +1266,7 @@ Meetings.prototype.removeWaitingTrack = function(index) {
     this.waitingMusicTracks = [];
     this.waitingMusicTrackIndex = 0;
     this.waitingMusicDataUrl = null;
-    this.waitingMusicTitle = "Aucune musique sélectionnée";
+    this.waitingMusicTitle = "Aucune musique s\u00E9lectionn\u00E9e";
     this._broadcastWaitingMusicStop();
     this.updateWaitingMusicControls();
     return;
@@ -1130,12 +1283,15 @@ Meetings.prototype.removeWaitingTrack = function(index) {
   this.updateWaitingMusicControls();
 };
 
-// Diffuse la playlist à jour aux participants (hôte).
-// NOUVEAU : passe par HTTP (binaire brut) au lieu de messages WS géants qui
-// saturaient le socket. Repli legacy : si le serveur ne connaît pas encore les
-// routes d'upload (ancien déploiement), on renvoie l'ancien message WS.
+// Diffuse la playlist \u00E0 jour aux participants (h\u00F4te).
+// NOUVEAU : passe par HTTP (binaire brut) au lieu de messages WS g\u00E9ants qui
+// saturaient le socket. Repli legacy : si le serveur ne conna\u00EEt pas encore les
+// routes d'upload (ancien d\u00E9ploiement), on renvoie l'ancien message WS.
 /**
- * _broadcastWaitingMusicPlaylist — Envoie au serveur la playlist mise à jour (format courant) pour qu'il la retransmette aux participants en salle d'attente.
+ * _broadcastWaitingMusicPlaylist() - (Hote) Diffuse la playlist courante aux participants.
+ * Avec meetingPendingMeetingId : passe par HTTP via _uploadWaitingMusicPlaylist (payload binaire leger).
+ * Sans meetingId (reunion pas encore creee) : repli direct sur le canal WS legacy via
+ * _broadcastWaitingMusicPlaylistLegacy. Sans piste, ne fait rien.
  */
 Meetings.prototype._broadcastWaitingMusicPlaylist = function() {
   if (!this.waitingMusicTracks?.length) return;
@@ -1143,20 +1299,24 @@ Meetings.prototype._broadcastWaitingMusicPlaylist = function() {
     this._uploadWaitingMusicPlaylist(this.meetingPendingMeetingId);
     return;
   }
-  // Sans meetingId (réunion pas encore créée), l'ancien canal WS est le seul.
+  // Sans meetingId (r\u00E9union pas encore cr\u00E9\u00E9e), l'ancien canal WS est le seul.
   this._broadcastWaitingMusicPlaylistLegacy();
 };
 
-// Canal historique (dataUrls en WS) — uniquement en repli.
+// Canal historique (dataUrls en WS) \u2014 uniquement en repli.
 /**
- * _broadcastWaitingMusicPlaylistLegacy — Variante historique du broadcast de playlist — conservée pour la compatibilité avec d'anciens clients.
+ * _broadcastWaitingMusicPlaylistLegacy() - Repli historique : envoie la playlist en dataUrls base64 dans la WebSocket.
+ * Annule et affiche un toast si le total depasse 4 Mo (socket sature). Sinon envoie
+ * sendSignal({ type: "meeting-waiting-music-set", meetingId: meetingPendingMeetingId,
+ * syncAt: Date.now() + clockOffset, tracks: [{ dataUrl, name }] }). Utilisee si l'upload HTTP
+ * echoue (ancien deploiement) ou si la reunion n'a pas encore d'id.
  */
 Meetings.prototype._broadcastWaitingMusicPlaylistLegacy = function() {
   if (!this.waitingMusicTracks?.length) return;
   const approxBytes = this.waitingMusicTracks.reduce((s, t) => s + (t.dataUrl || "").length, 0);
   if (approxBytes > 4 * 1024 * 1024) {
     console.warn("[MEETING] Playlist musique trop lourde pour la WebSocket ("
-      + Math.round(approxBytes / 1048576) + " Mo) — diffusion annulée (utilise la montée HTTP)");
+      + Math.round(approxBytes / 1048576) + " Mo) \u2014 diffusion annul\u00E9e (utilise la mont\u00E9e HTTP)");
     this.showCallToast("Musique trop lourde pour le canal de repli");
     return;
   }
@@ -1170,18 +1330,25 @@ Meetings.prototype._broadcastWaitingMusicPlaylistLegacy = function() {
 
 // dataURL -> ArrayBuffer (pour l'upload binaire HTTP).
 /**
- * _dataUrlToBytes — Convertit une dataURL (base64) en tableau d'octets — utilisé pour l'upload léger de la playlist.
+ * _dataUrlToBytes(dataUrl) - Decode une dataURL base64 en ArrayBuffer binaire.
+ * Simple fetch(dataUrl) puis response.arrayBuffer() : evite de transporter le morceau en base64
+ * dans les messages WebSocket. Utilise par _uploadWaitingMusicPlaylist pour POSTer les octets au
+ * serveur. Retour : Promise<ArrayBuffer>.
  */
 Meetings.prototype._dataUrlToBytes = async function(dataUrl) {
   const response = await fetch(dataUrl);
   return response.arrayBuffer();
 };
 
-// Téléverse la playlist courante (dataUrls locaux) vers le serveur en HTTP,
-// puis la finalise : le serveur la diffuse en payload léger aux visiteurs.
+// T\u00E9l\u00E9verse la playlist courante (dataUrls locaux) vers le serveur en HTTP,
+// puis la finalise : le serveur la diffuse en payload l\u00E9ger aux visiteurs.
 // Ne JAMAIS jeter d'erreur bloquante : la musique est un confort, pas vital.
 /**
- * _uploadWaitingMusicPlaylist — Upload la playlist finale (octets) au serveur via le message meeting-waiting-music-set.
+ * _uploadWaitingMusicPlaylist(meetingId) - Televerse chaque morceau en HTTP binaire puis finalise la diffusion.
+ * Pour chaque piste : POST des octets sur {HTTP_SERVER_URL}/api/meeting/{meetingId}/waiting-music-upload
+ * (query: userId, token, name, mime extraite de la dataURL, Content-Type octet-stream). Puis POST
+ * .../waiting-music-finalize pour declencher la diffusion legere aux visiteurs. Sur echec (upload ou
+ * finalize) : repli _broadcastWaitingMusicPlaylistLegacy. Sans meetingId ni piste : no-op.
  */
 Meetings.prototype._uploadWaitingMusicPlaylist = async function(meetingId) {
   const tracks = (this.waitingMusicTracks || []).filter((t) => t && t.dataUrl);
@@ -1190,7 +1357,7 @@ Meetings.prototype._uploadWaitingMusicPlaylist = async function(meetingId) {
   for (let i = 0; i < tracks.length; i++) {
     const track = tracks[i];
     try {
-      console.log(`⬆️ [MEETING] Musique ${i + 1}/${tracks.length} — téléversement de « ${track.name} »…`);
+      console.log(`\u2B06\uFE0F [MEETING] Musique ${i + 1}/${tracks.length} \u2014 t\u00E9l\u00E9versement de \u00AB ${track.name} \u00BB\u2026`);
       const bytes = await this._dataUrlToBytes(track.dataUrl);
       const query = new URLSearchParams({
         userId: this.myId || "",
@@ -1208,10 +1375,10 @@ Meetings.prototype._uploadWaitingMusicPlaylist = async function(meetingId) {
         const errText = await response.json().catch(() => ({}));
         throw new Error(errText.error || `HTTP ${response.status}`);
       }
-      console.log(`✅ [MEETING] Musique ${i + 1}/${tracks.length} téléversée (${bytes.byteLength} octets)`);
+      console.log(`\u2705 [MEETING] Musique ${i + 1}/${tracks.length} t\u00E9l\u00E9vers\u00E9e (${bytes.byteLength} octets)`);
     } catch (error) {
-      console.warn(`[MEETING] Échec téléversement « ${track.name} », repli WS legacy :`, error);
-      // Repli : ancien canal si le déploiement serveur n'a pas les routes.
+      console.warn(`[MEETING] \u00C9chec t\u00E9l\u00E9versement \u00AB ${track.name} \u00BB, repli WS legacy :`, error);
+      // Repli : ancien canal si le d\u00E9ploiement serveur n'a pas les routes.
       this._broadcastWaitingMusicPlaylistLegacy();
       return;
     }
@@ -1223,34 +1390,41 @@ Meetings.prototype._uploadWaitingMusicPlaylist = async function(meetingId) {
       const errText = await response.json().catch(() => ({}));
       throw new Error(errText.error || `HTTP ${response.status}`);
     }
-    console.log(`🎧 [MEETING] Musique d'attente finalisée (${tracks.length} morceau(x)) — diffusion aux visiteurs`);
+    console.log(`\uD83C\uDFA7 [MEETING] Musique d'attente finalis\u00E9e (${tracks.length} morceau(x)) \u2014 diffusion aux visiteurs`);
   } catch (error) {
-    console.warn("[MEETING] Échec finalisation musique, repli WS legacy :", error);
+    console.warn("[MEETING] \u00C9chec finalisation musique, repli WS legacy :", error);
     this._broadcastWaitingMusicPlaylistLegacy();
   }
 };
 
-// Arrête la musique chez tout le monde (hôte) — y compris chez l'hôte lui-même.
+// Arr\u00EAte la musique chez tout le monde (h\u00F4te) \u2014 y compris chez l'h\u00F4te lui-m\u00EAme.
 /**
- * stopWaitingMusicForEveryone — (Hôte) arrête la musique d'attente pour TOUS les participants + purge la playlist côté serveur.
+ * stopWaitingMusicForEveryone() - (Hote) Arrete la musique d'attente chez tout le monde, lui-meme inclus.
+ * Envoie sendSignal({ type: "meeting-waiting-music-stop", meetingId: meetingPendingMeetingId })
+ * que le serveur retransmet aux participants, puis applique immediatement la meme purge locale via
+ * _broadcastWaitingMusicStop() pour que l'hote s'arrete meme si le reseau fait defaut.
  */
 Meetings.prototype.stopWaitingMusicForEveryone = function() {
   this.sendSignal({ type: "meeting-waiting-music-stop", meetingId: this.meetingPendingMeetingId });
-  // Effet immédiat local (le serveur renvoie aussi le message, mais soyons
-  // certains que l'hôte s'arrête même si le réseau fait défaut) :
+  // Effet imm\u00E9diat local (le serveur renvoie aussi le message, mais soyons
+  // certains que l'h\u00F4te s'arr\u00EAte m\u00EAme si le r\u00E9seau fait d\u00E9faut) :
   this._broadcastWaitingMusicStop();
 };
 
-// Purge locale finale : playlist effacée + ressources libérées.
+// Purge locale finale : playlist effac\u00E9e + ressources lib\u00E9r\u00E9es.
 /**
- * _broadcastWaitingMusicStop — Envoie au serveur l'ordre d'arrêt de la musique (meeting-waiting-music-stop) pour diffusion à tous.
+ * _broadcastWaitingMusicStop() - Purge LOCALE de la musique d'attente (n'envoie rien au reseau).
+ * Met waitingMusicStoppedForMeeting a true, vide waitingMusicTracks et waitingMusicDataUrl, remet
+ * waitingMusicTrackIndex a 0, titre "La musique a ete arretee par l'hote", detruit le noeud audio
+ * (_destroyWaitingMusicNode), repasse waitingMusicLocallyEnabled et waitingMusicLocallyPaused a
+ * false, puis rafraichit l'UI via updateWaitingMusicControls().
  */
 Meetings.prototype._broadcastWaitingMusicStop = function() {
   this.waitingMusicStoppedForMeeting = true;
   this.waitingMusicDataUrl = null;
   this.waitingMusicTracks = [];
   this.waitingMusicTrackIndex = 0;
-  this.waitingMusicTitle = "La musique a été arrêtée par l’hôte";
+  this.waitingMusicTitle = "La musique a \u00E9t\u00E9 arr\u00EAt\u00E9e par l\u2019h\u00F4te";
   this._destroyWaitingMusicNode();
   this.waitingMusicLocallyEnabled = false;
   this.waitingMusicLocallyPaused = false;
@@ -1258,15 +1432,18 @@ Meetings.prototype._broadcastWaitingMusicStop = function() {
 };
 
 /**
- * handleMeetingHostStarted — Réception de meeting-host-started.
- * filet de sécurité (anciens clients) — l'hôte a démarré, on rejoint la salle live.
+ * handleMeetingHostStarted(data) - Reagit au message serveur "meeting-host-started" (l'hote a demarre).
+ * Toast "L'hote a demarre la reunion". Si deja dans la salle live (sans meetingWaitingRoomId, avec
+ * groupRoomId egal a data.roomId ou roomId absent) : ferme seulement la vue d'attente et s'arrete.
+ * Sinon : closeMeetingWaitingView() puis handleMeetingJoined({ meetingId, roomId, isVideo, title,
+ * code, createdBy: hostId }) si data.roomId est fourni, sinon joinMeeting(meetingPendingCode).
  */
 Meetings.prototype.handleMeetingHostStarted = function(data) {
-  console.log("📅 [MEETING] L'hôte a démarré la réunion:", data.hostId);
-  this.showCallToast("L'hôte a démarré la réunion");
+  console.log("\uD83D\uDCC5 [MEETING] L'h\u00F4te a d\u00E9marr\u00E9 la r\u00E9union:", data.hostId);
+  this.showCallToast("L'h\u00F4te a d\u00E9marr\u00E9 la r\u00E9union");
 
-  // Déjà dans la salle LIVE de la réunion (et pas en salle d'attente) : on ne
-  // bouge pas — évite de repartir en attente ou de double-rejoindre.
+  // D\u00E9j\u00E0 dans la salle LIVE de la r\u00E9union (et pas en salle d'attente) : on ne
+  // bouge pas \u2014 \u00E9vite de repartir en attente ou de double-rejoindre.
   const alreadyInLiveRoom = !this.meetingWaitingRoomId && this.groupRoomId
     && (!data.roomId || this.groupRoomId === data.roomId);
   if (alreadyInLiveRoom) {
@@ -1274,10 +1451,10 @@ Meetings.prototype.handleMeetingHostStarted = function(data) {
     return;
   }
 
-  // On était en salle d'attente : quitter PROPREMENT la salle d'attente PUIS
+  // On \u00E9tait en salle d'attente : quitter PROPREMENT la salle d'attente PUIS
   // rejoindre la salle live. (Corrige le bug historique : les participants en
-  // attente quittaient la salle puis restaient sur l'écran d'accueil sans
-  // jamais rejoindre la réunion.)
+  // attente quittaient la salle puis restaient sur l'\u00E9cran d'accueil sans
+  // jamais rejoindre la r\u00E9union.)
   this.closeMeetingWaitingView();
 
   if (data.roomId) {
@@ -1298,14 +1475,17 @@ Meetings.prototype.handleMeetingHostStarted = function(data) {
 };
 
 /**
- * handleMeetingError — Réception de meeting-error.
- * affiche l'erreur à l'utilisateur et réinitialise proprement l'état réunion.
+ * handleMeetingError(data) - Traite le message serveur "meeting-error" (data.reason).
+ * Toast "Erreur: " + reason. Reinitialise meetingCreateSubmitting, instantMeetingPending,
+ * _pendingMeetingCreate (demande plus a rejouer) et pendingMeetingMediaPreferences, et annule le
+ * timer meetingCreateTimeout. Ferme la salle d'attente (closeMeetingWaitingView) et l'ecran de
+ * creation (closeMeetingCreatedView).
  */
 Meetings.prototype.handleMeetingError = function(data) {
-  console.error("📅 [MEETING] Erreur:", data.reason);
+  console.error("\uD83D\uDCC5 [MEETING] Erreur:", data.reason);
   this.meetingCreateSubmitting = false;
   this.instantMeetingPending = false;
-  // Le serveur a répondu explicitement : la demande n'est plus à rejouer.
+  // Le serveur a r\u00E9pondu explicitement : la demande n'est plus \u00E0 rejouer.
   this._pendingMeetingCreate = null;
   clearTimeout(this.meetingCreateTimeout);
   this.meetingCreateTimeout = null;
@@ -1316,20 +1496,23 @@ Meetings.prototype.handleMeetingError = function(data) {
 };
 
 /**
- * handleMeetingApprovalGranted — Réception de meeting-approval-granted.
- * l'hôte a ACCEPTÉ (réunion déjà live) → on entre directement dans la salle.
+ * handleMeetingApprovalGranted(data) - L'hote a ACCEPTE la demande d'acces (message "meeting-approval-granted").
+ * Passe meetingApprovalPending a false, toast "Acces accepte - connexion...", ferme la salle
+ * d'attente et la previsualisation si presente, puis enchaine le flux standard via
+ * handleMeetingJoined({ meetingId, roomId, isVideo, title, createdBy: data.createdBy || data.hostId })
+ * qui lance l'entree dans la salle live.
  */
 Meetings.prototype.handleMeetingApprovalGranted = async function(data) {
-  console.log("📅 [MEETING] Accès accordé:", data);
+  console.log("\uD83D\uDCC5 [MEETING] Acc\u00E8s accord\u00E9:", data);
   this.meetingApprovalPending = false;
-  // La phase passe à LIVE via showMeetingScreen/handleMeetingJoined (même flux)
-  this.showCallToast("Accès accepté — connexion…");
+  // La phase passe \u00E0 LIVE via showMeetingScreen/handleMeetingJoined (m\u00EAme flux)
+  this.showCallToast("Acc\u00E8s accept\u00E9 \u2014 connexion\u2026");
   this.closeMeetingWaitingView();
   if (typeof this.closeMeetingPreviewView === "function") {
     try { this.closeMeetingPreviewView(); } catch (e) {}
   }
 
-  // Même flux que handleMeetingJoined
+  // M\u00EAme flux que handleMeetingJoined
   await this.handleMeetingJoined({
     meetingId: data.meetingId,
     roomId: data.roomId,
@@ -1340,27 +1523,32 @@ Meetings.prototype.handleMeetingApprovalGranted = async function(data) {
 };
 
 /**
- * handleMeetingApprovalDenied — Réception de meeting-approval-denied.
- * l'hôte a REFUSÉ la demande → message + retour à l'état initial.
+ * handleMeetingApprovalDenied(data) - L'hote a REFUSE la demande d'acces (message "meeting-approval-denied").
+ * Passe meetingApprovalPending a false, toast avec data.reason (defaut "Acces refuse par l'hote"),
+ * remet pendingMeetingMediaPreferences a null et ferme l'ecran de salle d'attente via
+ * closeMeetingWaitingView (retour a l'etat initial, aucune tentative de reconnexion).
  */
 Meetings.prototype.handleMeetingApprovalDenied = function(data) {
-  console.log("📅 [MEETING] Accès refusé:", data);
+  console.log("\uD83D\uDCC5 [MEETING] Acc\u00E8s refus\u00E9:", data);
   this.meetingApprovalPending = false;
-  this.showCallToast(data.reason || "Accès refusé par l'hôte");
+  this.showCallToast(data.reason || "Acc\u00E8s refus\u00E9 par l'h\u00F4te");
   this.pendingMeetingMediaPreferences = null;
   this.closeMeetingWaitingView();
 };
 
 /**
- * handleMeetingPendingApproval — Réception de meeting-pending-approval.
- * la demande est partie, on attend l'arbitrage de l'hôte → écran d'attente d'approbation.
+ * handleMeetingPendingApproval(data) - La demande d'acces est partie (message "meeting-pending-approval") : affiche l'ecran d'attente.
+ * Passe la phase a APPROVAL (_setMeetingPhase) et met meetingApprovalPending = true pour bloquer
+ * l'auto-join du compte a rebours. Toast "Demande d'acces envoyee a l'hote", fermeture de la
+ * previsualisation et de la salle d'attente classiques, puis ouverture de
+ * showMeetingApprovalWaitingView(data).
  */
 Meetings.prototype.handleMeetingPendingApproval = function(data) {
-  console.log("📅 [MEETING] En attente d'approbation:", data);
+  console.log("\uD83D\uDCC5 [MEETING] En attente d'approbation:", data);
   this._setMeetingPhase(Meetings.MEETING_PHASES.APPROVAL);
-  this.meetingApprovalPending = true; // bloque l'auto-join du compte à rebours
-  this.showCallToast("Demande d'accès envoyée à l'hôte");
-  // Fermer prévisualisation / attente classique
+  this.meetingApprovalPending = true; // bloque l'auto-join du compte \u00E0 rebours
+  this.showCallToast("Demande d'acc\u00E8s envoy\u00E9e \u00E0 l'h\u00F4te");
+  // Fermer pr\u00E9visualisation / attente classique
   if (typeof this.closeMeetingPreviewView === "function") {
     try { this.closeMeetingPreviewView(); } catch (e) {}
   }
@@ -1369,7 +1557,11 @@ Meetings.prototype.handleMeetingPendingApproval = function(data) {
 };
 
 /**
- * Écran dédié : en attente d'approbation de l'hôte
+ * showMeetingApprovalWaitingView(data) - Affiche l'ecran plein "En attente de l'hote" pendant l'arbitrage d'acces.
+ * Detruit d'abord une eventuelle vue d'attente precedente (this.meetingWaitingView). Insere dans
+ * body la vue #meeting-approval-view (fond #202124, bouton retour -> closeMeetingWaitingView,
+ * icone user-shield, titre de la reunion, spinner CSS "spin", bouton Annuler) et stocke le noeud
+ * dans this.meetingApprovalView. Aucun reseau : la sortie se fera par approval-granted/denied ou annulation.
  */
 Meetings.prototype.showMeetingApprovalWaitingView = function(data) {
   if (this.meetingWaitingView) {
@@ -1377,7 +1569,7 @@ Meetings.prototype.showMeetingApprovalWaitingView = function(data) {
     this.meetingWaitingView = null;
   }
 
-  const title = data.title || "la réunion";
+  const title = data.title || "la r\u00E9union";
   const html = `
     <div class="view-container meeting-waiting-view active" id="meeting-approval-view">
       <div class="app-container" style="background:#202124;">
@@ -1386,7 +1578,7 @@ Meetings.prototype.showMeetingApprovalWaitingView = function(data) {
             <i class="fa-solid fa-arrow-left"></i>
           </button>
           <div class="contact-info">
-            <div class="contact-name">Accès en attente</div>
+            <div class="contact-name">Acc\u00E8s en attente</div>
           </div>
           <div style="width:40px;"></div>
         </div>
@@ -1395,10 +1587,10 @@ Meetings.prototype.showMeetingApprovalWaitingView = function(data) {
             <i class="fa-solid fa-user-shield" style="font-size:40px;color:#8ab4f8;"></i>
           </div>
           <div>
-            <div style="font-size:18px;font-weight:500;color:#e8eaed;margin-bottom:8px;">En attente de l'hôte</div>
+            <div style="font-size:18px;font-weight:500;color:#e8eaed;margin-bottom:8px;">En attente de l'h\u00F4te</div>
             <div style="font-size:14px;color:#9aa0a6;line-height:1.5;">
-              Votre demande pour rejoindre <strong style="color:#e8eaed;">${title}</strong> a été envoyée.<br>
-              Vous entrerez automatiquement dès que l'hôte aura accepté.
+              Votre demande pour rejoindre <strong style="color:#e8eaed;">${title}</strong> a \u00E9t\u00E9 envoy\u00E9e.<br>
+              Vous entrerez automatiquement d\u00E8s que l'h\u00F4te aura accept\u00E9.
             </div>
           </div>
           <div style="width:32px;height:32px;border:3px solid #3c4043;border-top-color:#8ab4f8;border-radius:50%;animation:spin 1s linear infinite;"></div>
@@ -1416,30 +1608,34 @@ Meetings.prototype.showMeetingApprovalWaitingView = function(data) {
 };
 
 /**
- * handleMeetingPendingRequest — (Hôte) réception d'une NOUVELLE demande d'accès.
- * notification sonore/push + ajout à la liste déroulante des demandes.
+ * handleMeetingPendingRequest(data) - (Hote) Recoit une nouvelle demande d'acces d'un participant.
+ * Ajoute { meetingId, userId, displayName, title } au panneau via _addPendingApprovalRequest
+ * (le badge compte les demandes), toast "X demande a rejoindre" (nom echappe via window.escapeHtml),
+ * puis ouvre la modale showPendingRequestDialog(data) - meme si l'hote est deja dans la reunion.
  */
 Meetings.prototype.handleMeetingPendingRequest = function(data) {
-  console.log("📅 [MEETING] Demande d'accès reçue:", data);
-  // Ajouter à la liste déroulante des demandes en attente (badge + panneau)
+  console.log("\uD83D\uDCC5 [MEETING] Demande d'acc\u00E8s re\u00E7ue:", data);
+  // Ajouter \u00E0 la liste d\u00E9roulante des demandes en attente (badge + panneau)
   this._addPendingApprovalRequest({
     meetingId: data.meetingId,
     userId: data.userId,
     displayName: data.displayName || data.userId,
     title: data.title || "",
   });
-  this.showCallToast(`${window.escapeHtml(data.displayName || data.userId || "Participant")} demande à rejoindre`);
-  // Toujours afficher le dialogue, même si l'hôte est déjà dans la réunion
+  this.showCallToast(`${window.escapeHtml(data.displayName || data.userId || "Participant")} demande \u00E0 rejoindre`);
+  // Toujours afficher le dialogue, m\u00EAme si l'h\u00F4te est d\u00E9j\u00E0 dans la r\u00E9union
   this.showPendingRequestDialog(data);
 };
 
 /**
- * Rattrapage serveur : liste complète des demandes stockées pendant
- * l'absence de l'hôte (pas encore démarré, app fermée, reconnexion).
- * data = { meetingId, title, requests: [{userId, displayName, requestedAt}] }
+ * handleMeetingPendingRequestsList(data) - Rattrapage serveur des demandes stockees pendant l'absence de l'hote.
+ * data = { meetingId, title, requests: [{userId, displayName, requestedAt}] }. Injecte chaque
+ * demande dans meetingPendingRequests via _addPendingApprovalRequest (doublons filtres), toast
+ * "N demande(s) d'acces en attente - appuie sur le badge" si non vide, puis rafraichit le badge et
+ * le panneau via _renderPendingApprovalRequestsUI().
  */
 Meetings.prototype.handleMeetingPendingRequestsList = function(data) {
-  console.log("📅 [MEETING] Rattrapage demandes en attente:", (data.requests || []).length);
+  console.log("\uD83D\uDCC5 [MEETING] Rattrapage demandes en attente:", (data.requests || []).length);
   const requests = Array.isArray(data.requests) ? data.requests : [];
   requests.forEach((req) => {
     this._addPendingApprovalRequest({
@@ -1450,23 +1646,33 @@ Meetings.prototype.handleMeetingPendingRequestsList = function(data) {
     });
   });
   if (requests.length) {
-    this.showCallToast(`📋 ${requests.length} demande(s) d'accès en attente — appuie sur le badge`);
+    this.showCallToast(`\uD83D\uDCCB ${requests.length} demande(s) d'acc\u00E8s en attente \u2014 appuie sur le badge`);
   }
   this._renderPendingApprovalRequestsUI();
 };
 
-/** Ajoute une demande à la liste (sans doublon) + met à jour le badge. */
+/**
+ * _addPendingApprovalRequest(request) - Ajoute une demande d'acces a meetingPendingRequests sans doublon.
+ * Ignore si request est sans userId ou meetingId, ou si une entree avec le meme couple
+ * (userId, meetingId) existe deja. Sinon pousse la demande et relance _renderPendingApprovalRequestsUI()
+ * pour mettre a jour le badge flottant et le panneau.
+ */
 Meetings.prototype._addPendingApprovalRequest = function(request) {
   if (!request || !request.userId || !request.meetingId) return;
   this.meetingPendingRequests = this.meetingPendingRequests || [];
   if (this.meetingPendingRequests.some((r) => r.userId === request.userId && r.meetingId === request.meetingId)) {
-    return; // déjà listée
+    return; // d\u00E9j\u00E0 list\u00E9e
   }
   this.meetingPendingRequests.push(request);
   this._renderPendingApprovalRequestsUI();
 };
 
-/** Retire une demande de la liste (acceptée / refusée) + met à jour le badge. */
+/**
+ * _removePendingApprovalRequest(meetingId, userId) - Retire la demande correspondante de meetingPendingRequests.
+ * Filtre l'entree au couple (userId, meetingId) apres acceptation ou refus, puis relance
+ * _renderPendingApprovalRequestsUI() : le badge et le panneau sont reconstruits et supprimes
+ * totalement si la liste devient vide.
+ */
 Meetings.prototype._removePendingApprovalRequest = function(meetingId, userId) {
   this.meetingPendingRequests = (this.meetingPendingRequests || [])
     .filter((r) => !(r.userId === userId && r.meetingId === meetingId));
@@ -1474,10 +1680,12 @@ Meetings.prototype._removePendingApprovalRequest = function(meetingId, userId) {
 };
 
 /**
- * UI LISTE DÉROULANTE : badge flottant "N demandes" + panneau listant
- * chaque demande avec Accepter / Refuser. Fonctionne sur TOUS les écrans
- * hôte (réunion créée, salle d'attente, réunion live) sans toucher aux
- * templates — élément injecté dans <body>.
+ * _renderPendingApprovalRequestsUI() - Redessine le badge flottant et le panneau des demandes d'acces (injectes dans body).
+ * Liste vide : supprime #pending-requests-badge et #pending-requests-panel. Sinon cree/actualise
+ * le badge "Demandes N" (bouton -> togglePendingRequestsPanel) et reconstruit entierement le
+ * panneau en conservant son etat ouvert (classe "active") ; chaque ligne porte data-pr-user /
+ * data-pr-meeting et des boutons approve/deny branches sur approveMeetingRequest /
+ * rejectMeetingRequest. Noms et titres echappes via window.escapeHtml.
  */
 Meetings.prototype._renderPendingApprovalRequestsUI = function() {
   const requests = this.meetingPendingRequests || [];
@@ -1499,7 +1707,7 @@ Meetings.prototype._renderPendingApprovalRequestsUI = function() {
   }
   badge.innerHTML = `<i class="fa-solid fa-user-clock"></i> Demandes <span class="pending-badge-count">${requests.length}</span>`;
 
-  // Panneau : re-render complet à chaque changement
+  // Panneau : re-render complet \u00E0 chaque changement
   let panel = document.getElementById("pending-requests-panel");
   const isOpen = !!(panel && panel.classList.contains("active"));
   if (panel) panel.remove();
@@ -1507,7 +1715,7 @@ Meetings.prototype._renderPendingApprovalRequestsUI = function() {
   panel.id = "pending-requests-panel";
   if (isOpen) panel.classList.add("active");
   panel.innerHTML = `
-    <div class="pending-requests-head">Demandes d'accès en attente (${requests.length})</div>
+    <div class="pending-requests-head">Demandes d'acc\u00E8s en attente (${requests.length})</div>
     ${requests.map((req) => `
       <div class="pending-request-item" data-pr-user="${window.escapeHtml(req.userId || "")}" data-pr-meeting="${window.escapeHtml(req.meetingId || "")}">
         <div class="pending-request-info">
@@ -1533,20 +1741,27 @@ Meetings.prototype._renderPendingApprovalRequestsUI = function() {
   document.body.appendChild(panel);
 };
 
-/** Ouvre / ferme la liste déroulante des demandes en attente. */
+/**
+ * togglePendingRequestsPanel() - Bascule l'affichage du panneau des demandes en attente.
+ * Ajoute ou retire simplement la classe "active" sur #pending-requests-panel (cree par
+ * _renderPendingApprovalRequestsUI). No-op silencieux si le panneau n'existe pas.
+ */
 Meetings.prototype.togglePendingRequestsPanel = function() {
   const panel = document.getElementById("pending-requests-panel");
   if (panel) panel.classList.toggle("active");
 };
 
 /**
- * handleMeetingKicked — Réception de meeting-kicked.
- * j'ai été expulsé de la réunion → message explicite + réinitialisation complète.
+ * handleMeetingKicked(data) - Expulsion de la reunion (message serveur "meeting-kicked").
+ * Toast avec data.reason (defaut "Vous avez ete retire de la reunion"). Remet a zero le chat
+ * (meetingChat.reset) et la liste des participants (meetingParticipants.reset), quitte la salle si
+ * groupRoomId ou groupIsMeeting via endGroupCall (peers WebRTC et medias liberes), ferme l'ecran
+ * reunion (closeMeetingScreen) puis remise a zero complete via resetMeetingState.
  */
 Meetings.prototype.handleMeetingKicked = function(data) {
-  console.log("📅 [MEETING] Expulsé de la réunion:", data);
-  this.showCallToast(data.reason || "Vous avez été retiré de la réunion");
-  // Nettoyage complet : apreinte hôte effacée, panneaux fermés, médias libérés
+  console.log("\uD83D\uDCC5 [MEETING] Expuls\u00E9 de la r\u00E9union:", data);
+  this.showCallToast(data.reason || "Vous avez \u00E9t\u00E9 retir\u00E9 de la r\u00E9union");
+  // Nettoyage complet : apreinte h\u00F4te effac\u00E9e, panneaux ferm\u00E9s, m\u00E9dias lib\u00E9r\u00E9s
   this.meetingChat?.reset?.();
   this.meetingParticipants?.reset?.();
   if (this.groupRoomId || this.groupIsMeeting) {
@@ -1555,14 +1770,17 @@ Meetings.prototype.handleMeetingKicked = function(data) {
     } catch (e) { console.warn("kicked cleanup:", e); }
   }
   this.closeMeetingScreen();
-  // ÉTAT CENTRALISÉ : tous les champs + timers + musique en un seul appel
+  // \u00C9TAT CENTRALIS\u00C9 : tous les champs + timers + musique en un seul appel
   this.resetMeetingState();
 };
 
 /**
- * Fin d'appel de groupe avec nettoyage complet (corrige l'ancien appel à une
- * méthode inexistante : endGroupCall n'existait pas dans CallManager).
- * Utilisée par handleMeetingEnded, handleMeetingKicked et l'adaptateur média.
+ * endGroupCall(message) - Quitte la salle de groupe en cours avec nettoyage complet.
+ * Envoie sendSignal({ type: "group-leave", roomId: groupRoomId }) si une salle existe, passe
+ * groupIsMeeting a false et groupIsLeaving a true, arrete le timer (stopMeetingTimer) et ferme
+ * l'ecran reunion. Remet chat et participants a zero, puis libere peers WebRTC, tuiles, medias et
+ * timers via leaveGroupCall(message) ou, a defaut, closeAllGroupPeers + stop des tracks de
+ * groupLocalStream. pendingMeetingMediaPreferences remis a null ; erreurs logguees sans bloquer.
  */
 Meetings.prototype.endGroupCall = function(message) {
   if (this.groupRoomId) {
@@ -1572,12 +1790,12 @@ Meetings.prototype.endGroupCall = function(message) {
   this.groupIsLeaving = true;
   this.stopMeetingTimer?.();
   this.closeMeetingScreen();
-  // Fermer les panneaux chat/participants et éviter les résidus d'état
+  // Fermer les panneaux chat/participants et \u00E9viter les r\u00E9sidus d'\u00E9tat
   this.meetingChat?.reset?.();
   this.meetingParticipants?.reset?.();
   try {
     if (typeof this.leaveGroupCall === "function") {
-      // libère peers WebRTC, tuiles, médias, timers et interfaces d'appel
+      // lib\u00E8re peers WebRTC, tuiles, m\u00E9dias, timers et interfaces d'appel
       this.leaveGroupCall(typeof message === "string" ? message : undefined);
     } else {
       if (typeof this.closeAllGroupPeers === "function") this.closeAllGroupPeers();
@@ -1594,10 +1812,15 @@ Meetings.prototype.endGroupCall = function(message) {
 };
 
 /**
- * showPendingRequestDialog — (Ancien) boîte de dialogue modale montrant une demande d'accès à l'hôte — remplacée par le panneau de demandes.
+ * showPendingRequestDialog(data) - (Hote) Affiche la modale "Demande d'acces" pour une demande entrante.
+ * Detruit une modale precedente puis cree .pending-request-dialog (id #pending-request-dialog,
+ * z-index 5000) : overlay et croix -> closePendingRequestDialog, boutons Refuser / Accepter ->
+ * window.rejectMeetingRequest / window.approveMeetingRequest avec (data.meetingId, data.userId).
+ * Stocke la reference dans this.pendingRequestDialog et applique la classe "active" apres 10 ms
+ * pour l'animation d'entree.
  */
 Meetings.prototype.showPendingRequestDialog = function(data) {
-  // Toujours recréer avec les bonnes données (nouvelle demande)
+  // Toujours recr\u00E9er avec les bonnes donn\u00E9es (nouvelle demande)
   if (this.pendingRequestDialog) {
     try { this.pendingRequestDialog.remove(); } catch (e) {}
     this.pendingRequestDialog = null;
@@ -1611,13 +1834,13 @@ Meetings.prototype.showPendingRequestDialog = function(data) {
     <div class="dialog-overlay" data-close-pending></div>
     <div class="dialog-content">
       <div class="dialog-header">
-        <h3>Demande d'accès</h3>
+        <h3>Demande d'acc\u00E8s</h3>
         <button class="dialog-close" data-close-pending aria-label="Fermer">
           <i class="fa-solid fa-times"></i>
         </button>
       </div>
       <div class="dialog-body">
-        <p>${window.escapeHtml(data.displayName || data.userId || "Participant")} souhaite rejoindre la réunion "${window.escapeHtml(data.title || "R\u00e9union")}"</p>
+        <p>${window.escapeHtml(data.displayName || data.userId || "Participant")} souhaite rejoindre la r\u00E9union "${window.escapeHtml(data.title || "R\u00e9union")}"</p>
       </div>
       <div class="dialog-footer">
         <button class="btn-secondary" data-request-action="reject">
@@ -1639,7 +1862,9 @@ Meetings.prototype.showPendingRequestDialog = function(data) {
 };
 
 /**
- * closePendingRequestDialog — Ferme la boîte de dialogue de demande d'accès.
+ * closePendingRequestDialog() - Ferme la modale de demande d'acces avec animation.
+ * Retire la classe "active" de this.pendingRequestDialog puis supprime le noeud du DOM et met la
+ * reference a null apres 300 ms (duree de la transition de sortie). No-op si aucune modale ouverte.
  */
 Meetings.prototype.closePendingRequestDialog = function() {
   if (this.pendingRequestDialog) {
@@ -1654,8 +1879,11 @@ Meetings.prototype.closePendingRequestDialog = function() {
 };
 
 /**
- * approveMeetingRequest — (Hôte) ACCEPTE une demande d'accès.
- * envoie meeting-approve au serveur (qui placera l'invité en salle d'attente ou dans la salle live).
+ * approveMeetingRequest(meetingId, userId) - (Hote) ACCEPTE une demande d'acces.
+ * Envoie sendSignal({ type: "meeting-approve", meetingId, userId }) ; le serveur fera entrer
+ * l'invite en salle d'attente ou directement dans la salle live si la reunion est deja demarree.
+ * Retire ensuite la demande du panneau (_removePendingApprovalRequest), ferme la modale
+ * (closePendingRequestDialog) et toast "Demande acceptee".
  */
 Meetings.prototype.approveMeetingRequest = function(meetingId, userId) {
   this.sendSignal({
@@ -1665,12 +1893,15 @@ Meetings.prototype.approveMeetingRequest = function(meetingId, userId) {
   });
   this._removePendingApprovalRequest(meetingId, userId);
   this.closePendingRequestDialog();
-  this.showCallToast("Demande acceptée");
+  this.showCallToast("Demande accept\u00E9e");
 };
 
 /**
- * rejectMeetingRequest — (Hôte) REFUSE une demande d'accès.
- * envoie meeting-reject au serveur.
+ * rejectMeetingRequest(meetingId, userId) - (Hote) REFUSE une demande d'acces.
+ * Envoie sendSignal({ type: "meeting-reject", meetingId, userId }) ; l'invite recevra
+ * meeting-approval-denied (toast + retour a l'etat initial). Retire la demande du panneau
+ * (_removePendingApprovalRequest), ferme la modale (closePendingRequestDialog) et toast
+ * "Demande refusee".
  */
 Meetings.prototype.rejectMeetingRequest = function(meetingId, userId) {
   this.sendSignal({
@@ -1680,56 +1911,66 @@ Meetings.prototype.rejectMeetingRequest = function(meetingId, userId) {
   });
   this._removePendingApprovalRequest(meetingId, userId);
   this.closePendingRequestDialog();
-  this.showCallToast("Demande refusée");
+  this.showCallToast("Demande refus\u00E9e");
 };
 
 /**
- * handleMeetingParticipantJoined — Réception participant-joined.
- * un participant est entré dans la salle → mise à jour du roster et du compteur.
+ * handleMeetingParticipantJoined(data) - Un participant est entre dans la salle (message "participant-joined").
+ * Met a jour le roster via window.meetingParticipants.updateParticipant(data.userId, "JOINED"),
+ * toast "<userId> a rejoint la reunion", puis recalcule l'affichage du compteur avec
+ * updateMeetingParticipantCount(). Signal de presence uniquement, aucun flux WebRTC ici.
  */
 Meetings.prototype.handleMeetingParticipantJoined = function(data) {
-  console.log("📅 [MEETING] Participant rejoint:", data);
+  console.log("\uD83D\uDCC5 [MEETING] Participant rejoint:", data);
   if (window.meetingParticipants) {
     meetingParticipants.updateParticipant(data.userId, "JOINED");
   }
-  this.showCallToast(`${data.userId} a rejoint la réunion`);
+  this.showCallToast(`${data.userId} a rejoint la r\u00E9union`);
   this.updateMeetingParticipantCount();
 };
 
 /**
- * handleMeetingParticipantLeft — Réception participant-left.
- * un participant est parti → mise à jour du roster et du compteur.
+ * handleMeetingParticipantLeft(data) - Un participant est sorti de la salle (message "participant-left").
+ * Met a jour le roster via window.meetingParticipants.updateParticipant(data.userId, "LEFT"),
+ * toast "<userId> a quitte la reunion", puis recalcule l'affichage du compteur avec
+ * updateMeetingParticipantCount().
  */
 Meetings.prototype.handleMeetingParticipantLeft = function(data) {
-  console.log("📅 [MEETING] Parti:", data);
+  console.log("\uD83D\uDCC5 [MEETING] Parti:", data);
   if (window.meetingParticipants) {
     meetingParticipants.updateParticipant(data.userId, "LEFT");
   }
-  this.showCallToast(`${data.userId} a quitté la réunion`);
+  this.showCallToast(`${data.userId} a quitt\u00E9 la r\u00E9union`);
   this.updateMeetingParticipantCount();
 };
 
 /**
- * handleMeetingParticipantState — Réception participant-state.
- * un participant a changé d'état (micro coupé, main levée...) → mise à jour de sa tuile.
+ * handleMeetingParticipantState(data) - Un participant a change d'etat (message "participant-state") : met a jour sa tuile.
+ * Format courant : data.state est un objet { micEnabled, camEnabled, screenSharing } ->
+ * meetingParticipants.updateParticipantMedia(data.userId, data.state). Format ancien : data.state
+ * est une chaine brute -> updateParticipant(data.userId, data.state). Ignore les messages sans
+ * data.userId ou si le module participants n'est pas charge.
  */
 Meetings.prototype.handleMeetingParticipantState = function(data) {
-  console.log("📅 [MEETING] État participant:", data);
+  console.log("\uD83D\uDCC5 [MEETING] \u00C9tat participant:", data);
   if (!data || !data.userId) return;
   if (!window.meetingParticipants) return;
-  // Nouveau format borné (serveur) : objet { micEnabled, camEnabled, screenSharing }
+  // Nouveau format born\u00E9 (serveur) : objet { micEnabled, camEnabled, screenSharing }
   if (data.state && typeof data.state === "object") {
     meetingParticipants.updateParticipantMedia(data.userId, data.state);
     return;
   }
-  // Ancien format (chaîne d'état brut) — conservé pour compatibilité
+  // Ancien format (cha\u00EEne d'\u00E9tat brut) \u2014 conserv\u00E9 pour compatibilit\u00E9
   if (typeof data.state === "string") {
     meetingParticipants.updateParticipant(data.userId, data.state);
   }
 };
 
 /**
- * broadcastParticipantState — Diffuse MON état local (micro, caméra, main levée) aux autres participants pour qu'ils mettent à jour ma tuile.
+ * broadcastParticipantState(state) - Publie MON etat local (micro, camera, main levee...) a la salle.
+ * Envoie sendSignal({ type: "meeting-participant-state", roomId: groupRoomId, userId: myId,
+ * state }) ; les autres participants recevront "participant-state" et mettront a jour ma tuile.
+ * Exemple : { micEnabled: false }. No-op si groupRoomId ou myId manquent (hors reunion).
  */
 Meetings.prototype.broadcastParticipantState = function(state) {
   if (!this.groupRoomId || !this.myId) return;
@@ -1743,14 +1984,18 @@ Meetings.prototype.broadcastParticipantState = function(state) {
 };
 
 /**
- * toggleMeetingMic — Bouton MICRO en réunion.
- * coupe/active le micro local et diffuse le nouvel état aux autres.
+ * toggleMeetingMic() - Bouton MICRO de l'ecran reunion : coupe/reactive le micro local.
+ * Delegue la bascule reelle a toggleGroupMic (logique des appels de groupe), lit le resultat
+ * groupIsMuted, puis met a jour #meeting-mic-btn (classe "active", icone microphone ou
+ * microphone-slash), la tuile locale via meetingParticipants.updateParticipantMedia(myId,
+ * { micEnabled }) et diffuse le nouvel etat avec broadcastParticipantState({ micEnabled }).
+ * No-op si le bouton est absent du DOM.
  */
 Meetings.prototype.toggleMeetingMic = function() {
   const btn = document.getElementById("meeting-mic-btn");
   if (!btn) return;
 
-  // Utilise la même logique que les appels de groupe
+  // Utilise la m\u00EAme logique que les appels de groupe
   if (typeof this.toggleGroupMic === "function") {
     this.toggleGroupMic();
   }
@@ -1771,8 +2016,12 @@ Meetings.prototype.toggleMeetingMic = function() {
 };
 
 /**
- * toggleMeetingCam — Bouton CAMÉRA en réunion.
- * allume/éteint la caméra locale et diffuse le nouvel état aux autres.
+ * toggleMeetingCam() - Bouton CAMERA de l'ecran reunion : allume/eteint la camera locale (async).
+ * Delegue la bascule reelle a toggleGroupCamera (ouverture/fermeture du flux video), lit le
+ * resultat groupIsCamOff, puis met a jour #meeting-cam-btn (classe "active", icone video ou
+ * video-slash), la tuile locale via meetingParticipants.updateParticipantMedia(myId,
+ * { camEnabled }) et diffuse le nouvel etat avec broadcastParticipantState({ camEnabled }).
+ * No-op si le bouton est absent du DOM.
  */
 Meetings.prototype.toggleMeetingCam = async function() {
   const btn = document.getElementById("meeting-cam-btn");
@@ -1798,22 +2047,26 @@ Meetings.prototype.toggleMeetingCam = async function() {
 };
 
 /**
- * leaveMeeting — Quitte la réunion.
- * nettoyage complet (flux, SFU, timers, écrans) + signalement de départ au serveur.
+ * leaveMeeting() - Quitte la reunion : purge la musique d'attente, sort de la salle de groupe, ferme l'ecran et reset l'etat.
+ * Stoppe la musique (stopWaitingMusicLocally + _destroyWaitingMusicNode). Si groupRoomId ou groupIsMeeting :
+ * appelle leaveGroupCall("Vous avez quitte la reunion"), sinon envoie le signal "group-leave" {roomId}
+ * puis finishGroupCall. Enchaine stopMeetingTimer, closeMeetingScreen, meetingChat.reset,
+ * meetingParticipants.reset et resetMeetingState (champs, timers, musique). Pas de message
+ * "meeting-leave" dedie : la sortie passe par le mecanisme de groupe.
  */
 Meetings.prototype.leaveMeeting = function() {
-  // Purge musique d'attente (aucun son ne doit continuer en arrière-plan)
+  // Purge musique d'attente (aucun son ne doit continuer en arri\u00E8re-plan)
   this.stopWaitingMusicLocally();
   this._destroyWaitingMusicNode();
-  // Quitter proprement la salle de groupe (peers WebRTC + médias + signal)
+  // Quitter proprement la salle de groupe (peers WebRTC + m\u00E9dias + signal)
   if (this.groupRoomId || this.groupIsMeeting) {
     try {
       if (typeof this.leaveGroupCall === "function") {
-        this.leaveGroupCall("Vous avez quitté la réunion");
+        this.leaveGroupCall("Vous avez quitt\u00E9 la r\u00E9union");
       } else {
         this.sendSignal({ type: "group-leave", roomId: this.groupRoomId });
         if (typeof this.finishGroupCall === "function") {
-          this.finishGroupCall("Vous avez quitté la réunion");
+          this.finishGroupCall("Vous avez quitt\u00E9 la r\u00E9union");
         }
       }
     } catch (e) {
@@ -1822,15 +2075,19 @@ Meetings.prototype.leaveMeeting = function() {
   }
   this.stopMeetingTimer?.();
   this.closeMeetingScreen();
-  // Fermer les panneaux chat/participants (sinon résidus pour la prochaine réunion)
+  // Fermer les panneaux chat/participants (sinon r\u00E9sidus pour la prochaine r\u00E9union)
   this.meetingChat?.reset?.();
   this.meetingParticipants?.reset?.();
-  // ÉTAT CENTRALISÉ : tous les champs + timers + musique en un seul appel
+  // \u00C9TAT CENTRALIS\u00C9 : tous les champs + timers + musique en un seul appel
   this.resetMeetingState();
 };
 
 /**
- * endMeetingForEveryone — (Hôte) TERMINE la réunion pour tous les participants (meeting-end).
+ * endMeetingForEveryone() - (Hote) Termine la reunion pour tous les participants puis quitte.
+ * Ouvre d'abord confirmMeetingAction ("Terminer la reunion", "Voulez-vous terminer la reunion pour
+ * tous les participants ?") : si refuse, sortie sans rien faire. Sinon, si this.currentMeetingId
+ * existe, envoie le signal "meeting-end" {meetingId}, puis appelle leaveMeeting() (musique, salle
+ * de groupe, timer, ecran, etat). Branche "Terminer pour tous" de la barre de controle.
  */
 Meetings.prototype.endMeetingForEveryone = async function() {
   if (!(await this.confirmMeetingAction("Terminer la R\u00e9union", "Voulez-vous terminer la r\u00e9union pour tous les participants ?"))) {
@@ -1848,21 +2105,31 @@ Meetings.prototype.endMeetingForEveryone = async function() {
 };
 
 /**
- * handleMeetingChatMessage — Réception d'un message de chat de réunion.
- * l'affiche dans la zone de chat.
+ * handleMeetingChatMessage(data) - Recoit un message de chat de reunion signale par le serveur.
+ * Log la reception puis transmet data (contenu, expediteur, ids de reunion/salle) a
+ * meetingChat.receiveMessage(data), qui l'insere dans le panneau chat. Ne modifie aucun champ
+ * this.xxx, n'envoie aucun signal et ne touche pas au DOM lui-meme.
  */
 Meetings.prototype.handleMeetingChatMessage = function(data) {
-  console.log("📅 [MEETING] Message chat reçu:", data);
+  console.log("\uD83D\uDCC5 [MEETING] Message chat re\u00E7u:", data);
   if (window.meetingChat) {
     meetingChat.receiveMessage(data);
   }
 };
 
 /**
- * Afficher l'écran de réunion (Google Meet style)
+ * showMeetingScreen(data) - Construit (ou reaffiche) l'ecran plein de reunion et passe en phase LIVE.
+ * _setMeetingPhase(LIVE) ; si this.meetingScreen existe deja, se contente de rajouter "active" et la
+ * classe "meeting-ui-active" au body. Sinon injecte le DOM #meeting-screen : header (titre echappe,
+ * heure, boutons participants/#participant-count, chat, copie), #meeting-video-grid (rempli par
+ * renderGroupGrid), overlay et picker de reactions (8 emojis), barre de controle (micro, camera,
+ * partage, main, reactions, raccrocher + "Terminer pour tous" si isMeetingHost). Pose une delegation
+ * de clic sur [data-meeting-action] vers meetingParticipants.show / meetingChat.show / copyMeetingCode,
+ * resynchronise les boutons micro/camera selon groupIsMuted/groupIsCamOff, puis renderGroupGrid()
+ * et updateMeetingParticipantCount().
  */
 Meetings.prototype.showMeetingScreen = function(data) {
-  console.log("📅 [MEETING] Affichage écran de réunion:", data);
+  console.log("\uD83D\uDCC5 [MEETING] Affichage \u00E9cran de r\u00E9union:", data);
   this._setMeetingPhase(Meetings.MEETING_PHASES.LIVE);
 
   if (this.meetingScreen) {
@@ -1874,7 +2141,7 @@ Meetings.prototype.showMeetingScreen = function(data) {
   const html = `
     <div class="view-container meeting-screen" id="meeting-screen">
       <div class="meeting-container">
-        <!-- Header de réunion -->
+        <!-- Header de r\u00E9union -->
         <div class="meeting-header">
           <div class="meeting-room-info">
             <h1 class="meeting-title">${window.escapeHtml(this.currentMeetingTitle || "R\u00e9union")}</h1>
@@ -1888,39 +2155,39 @@ Meetings.prototype.showMeetingScreen = function(data) {
             <button class="meeting-action-btn" aria-label="Ouvrir le chat" data-meeting-action="chat" title="Chat">
               <i class="fa-solid fa-comment"></i>
             </button>
-            <button class="meeting-action-btn" aria-label="Copier le code" data-meeting-action="copy" title="Copier le code de la réunion">
+            <button class="meeting-action-btn" aria-label="Copier le code" data-meeting-action="copy" title="Copier le code de la r\u00E9union">
               <i class="fa-solid fa-key"></i>
             </button>
           </div>
         </div>
 
-        <!-- Zone vidéo principale -->
+        <!-- Zone vid\u00E9o principale -->
         <div class="meeting-video-area" id="meeting-video-area">
           <div class="video-grid" id="meeting-video-grid">
-            <!-- Rempli dynamiquement par renderGroupGrid (même logique que les appels de groupe) -->
+            <!-- Rempli dynamiquement par renderGroupGrid (m\u00EAme logique que les appels de groupe) -->
           </div>
         </div>
 
-        <!-- Overlay réactions flottantes -->
+        <!-- Overlay r\u00E9actions flottantes -->
         <div id="meeting-reaction-overlay" class="meeting-reaction-overlay" aria-hidden="true"></div>
 
-        <!-- Barre de contrôle (plus haute, style Meet) -->
+        <!-- Barre de contr\u00F4le (plus haute, style Meet) -->
         <div class="meeting-controls meeting-controls-raised">
           <div class="meeting-time-display" id="meeting-time-display">00:00:00</div>
           <div class="meeting-control-buttons">
             <button class="meeting-control-btn active" id="meeting-mic-btn" aria-label="Activer ou couper le micro" onclick="window.toggleMeetingMic()" title="Micro">
               <i class="fa-solid fa-microphone"></i>
             </button>
-            <button class="meeting-control-btn active" id="meeting-cam-btn" aria-label="Activer ou couper la cam\u00e9ra" onclick="window.toggleMeetingCam()" title="Caméra">
+            <button class="meeting-control-btn active" id="meeting-cam-btn" aria-label="Activer ou couper la cam\u00e9ra" onclick="window.toggleMeetingCam()" title="Cam\u00E9ra">
               <i class="fa-solid fa-video"></i>
             </button>
-            <button class="meeting-control-btn" id="meeting-screen-btn" aria-label="Partager l\u2019\u00e9cran" onclick="window.toggleMeetingScreenShare()" title="Partager l'écran">
+            <button class="meeting-control-btn" id="meeting-screen-btn" aria-label="Partager l\u2019\u00e9cran" onclick="window.toggleMeetingScreenShare()" title="Partager l'\u00E9cran">
               <i class="fa-solid fa-desktop"></i>
             </button>
             <button class="meeting-control-btn" id="meeting-hand-btn" aria-label="Lever ou baisser la main" onclick="window.toggleMeetingHand()" title="Lever la main">
               <i class="fa-solid fa-hand"></i>
             </button>
-            <button class="meeting-control-btn" id="meeting-reaction-btn" aria-label="Afficher les r\u00e9actions" onclick="window.showMeetingReactions()" title="Réactions">
+            <button class="meeting-control-btn" id="meeting-reaction-btn" aria-label="Afficher les r\u00e9actions" onclick="window.showMeetingReactions()" title="R\u00E9actions">
               <i class="fa-solid fa-face-smile"></i>
             </button>
             <button class="meeting-control-btn meeting-hangup" aria-label="Quitter la r\u00e9union" onclick="window.leaveMeeting()" title="Quitter">
@@ -1931,16 +2198,16 @@ Meetings.prototype.showMeetingScreen = function(data) {
             </button>` : ''}
           </div>
         </div>
-        <!-- Picker réactions -->
+        <!-- Picker r\u00E9actions -->
         <div id="meeting-reaction-picker" class="meeting-reaction-picker" style="display:none">
-          <button type="button" onclick="window.sendMeetingReaction('👍')">👍</button>
-          <button type="button" onclick="window.sendMeetingReaction('👏')">👏</button>
-          <button type="button" onclick="window.sendMeetingReaction('❤️')">❤️</button>
-          <button type="button" onclick="window.sendMeetingReaction('😂')">😂</button>
-          <button type="button" onclick="window.sendMeetingReaction('😮')">😮</button>
-          <button type="button" onclick="window.sendMeetingReaction('🎉')">🎉</button>
-          <button type="button" onclick="window.sendMeetingReaction('🔥')">🔥</button>
-          <button type="button" onclick="window.sendMeetingReaction('👎')">👎</button>
+          <button type="button" onclick="window.sendMeetingReaction('\uD83D\uDC4D')">\uD83D\uDC4D</button>
+          <button type="button" onclick="window.sendMeetingReaction('\uD83D\uDC4F')">\uD83D\uDC4F</button>
+          <button type="button" onclick="window.sendMeetingReaction('\u2764\uFE0F')">\u2764\uFE0F</button>
+          <button type="button" onclick="window.sendMeetingReaction('\uD83D\uDE02')">\uD83D\uDE02</button>
+          <button type="button" onclick="window.sendMeetingReaction('\uD83D\uDE2E')">\uD83D\uDE2E</button>
+          <button type="button" onclick="window.sendMeetingReaction('\uD83C\uDF89')">\uD83C\uDF89</button>
+          <button type="button" onclick="window.sendMeetingReaction('\uD83D\uDD25')">\uD83D\uDD25</button>
+          <button type="button" onclick="window.sendMeetingReaction('\uD83D\uDC4E')">\uD83D\uDC4E</button>
         </div>
       </div>
     </div>
@@ -1972,8 +2239,8 @@ Meetings.prototype.showMeetingScreen = function(data) {
       : '<i class="fa-solid fa-video"></i>';
   }
 
-  // Afficher immédiatement la grille (moi + participants déjà présents)
-  // via le même système que les appels de groupe
+  // Afficher imm\u00E9diatement la grille (moi + participants d\u00E9j\u00E0 pr\u00E9sents)
+  // via le m\u00EAme syst\u00E8me que les appels de groupe
   if (typeof this.renderGroupGrid === "function") {
     this.renderGroupGrid();
   }
@@ -1982,10 +2249,12 @@ Meetings.prototype.showMeetingScreen = function(data) {
 };
 
 /**
- * Attacher la vidéo locale à l'écran de réunion
- */
-/**
- * Démarrer le timer de réunion
+ * startMeetingTimer() - Arme le chronometre de la reunion et affiche la duree ecoulee.
+ * Ne fait rien si meetingTimerInterval existe deja. Memorise meetingStartTime = Date.now(), puis un
+ * setInterval de 1000 ms calcule heures/minutes/secondes ecoulees et ecrit "HH:MM:SS" dans
+ * #meeting-time-display. Le timer n'est annule que par stopMeetingTimer (appele par leaveMeeting
+ * et closeMeetingScreen). A noter : le commentaire orphelin "Attacher la video locale" ci-dessus
+ * ne decrivait pas cette fonction.
  */
 Meetings.prototype.startMeetingTimer = function() {
   if (this.meetingTimerInterval) return;
@@ -2005,7 +2274,11 @@ Meetings.prototype.startMeetingTimer = function() {
 };
 
 /**
- * maybeStartMeetingTimer — Démarre le chronomètre SEULEMENT s'il n'est pas déjà lancé (anti-doublon).
+ * maybeStartMeetingTimer() - Demarre le chronometre seulement si d'autres participants sont reellement presents.
+ * Sort si groupIsMeeting est faux ou si meetingTimerInterval est deja arme. Filtre groupRoster sur
+ * state "JOINED" hors this.myId : si personne d'autre, seul l'hote (isMeetingHost) lance
+ * startMeetingTimer. Sinon, le chronometre demarre seulement si au moins un peer de groupPeers est
+ * en connState "connected" (connexion media effectivement etablie).
  */
 Meetings.prototype.maybeStartMeetingTimer = function() {
   if (!this.groupIsMeeting || this.meetingTimerInterval) return;
@@ -2022,7 +2295,9 @@ Meetings.prototype.maybeStartMeetingTimer = function() {
 };
 
 /**
- * Arrêter le timer de réunion
+ * stopMeetingTimer() - Annule le setInterval du chronometre et remet meetingTimerInterval a null.
+ * Sans effet si aucun timer n'est arme ; meetingStartTime n'est pas reinitialise. Appele par
+ * leaveMeeting et closeMeetingScreen pour couper le rafraichissement de #meeting-time-display.
  */
 Meetings.prototype.stopMeetingTimer = function() {
   if (this.meetingTimerInterval) {
@@ -2032,7 +2307,10 @@ Meetings.prototype.stopMeetingTimer = function() {
 };
 
 /**
- * Fermer l'écran de réunion
+ * closeMeetingScreen() - Ferme puis supprime le DOM de l'ecran de reunion.
+ * Stoppe d'abord le chronometre (stopMeetingTimer). Si this.meetingScreen existe : retire la classe
+ * "active" de l'ecran et "meeting-ui-active" du body, puis apres un setTimeout de 300 ms (transition
+ * CSS) supprime le noeud #meeting-screen et remet this.meetingScreen = null.
  */
 Meetings.prototype.closeMeetingScreen = function() {
   this.stopMeetingTimer();
@@ -2050,7 +2328,11 @@ Meetings.prototype.closeMeetingScreen = function() {
 };
 
 /**
- * Lever / baisser la main
+ * toggleMeetingHand() - Leve ou baisse la main et diffuse l'etat a la salle.
+ * Sans effet sans #meeting-hand-btn ou sans groupRoomId. Inverse this.handRaised : a la levee, ajoute
+ * la classe "active" au bouton, envoie le signal "meeting-hand-raise" {roomId, meetingId} et affiche
+ * le toast "Main levee" ; a la baisse, retire la classe et envoie "meeting-hand-lower". La mise a jour
+ * des tuiles des autres se fait cote destinataires (handleMeetingHandRaised/Lowered).
  */
 Meetings.prototype.toggleMeetingHand = function() {
   const btn = document.getElementById("meeting-hand-btn");
@@ -2064,7 +2346,7 @@ Meetings.prototype.toggleMeetingHand = function() {
       roomId: this.groupRoomId,
       meetingId: this.currentMeetingId,
     });
-    this.showCallToast("Main levée");
+    this.showCallToast("Main lev\u00E9e");
   } else {
     btn.classList.remove("active");
     this.sendSignal({
@@ -2076,13 +2358,15 @@ Meetings.prototype.toggleMeetingHand = function() {
 };
 
 /**
- * handleMeetingHandRaised — Réception main levée d'un participant.
- * affiche l'indicateur sur sa tuile.
+ * handleMeetingHandRaised(data) - Recoit "meeting-hand-raise" d'un autre participant et marque sa tuile.
+ * Ignore data sans userId ou si userId === this.myId. Affiche le toast "<userId> a leve la main" puis,
+ * sur la tuile groupTiles.get(data.userId), ajoute la classe "hand-raised" et cree au besoin un badge
+ * enfant span.hand-raised-badge (main levee). Sans effet si la tuile n'existe pas encore.
  */
 Meetings.prototype.handleMeetingHandRaised = function(data) {
   if (!data || !data.userId) return;
   if (data.userId === this.myId) return;
-  this.showCallToast(`${data.userId} a levé la main ✋`);
+  this.showCallToast(`${data.userId} a lev\u00E9 la main \u270B`);
   // Badge sur la tuile
   const tile = this.groupTiles && this.groupTiles.get(data.userId);
   if (tile) {
@@ -2091,15 +2375,17 @@ Meetings.prototype.handleMeetingHandRaised = function(data) {
     if (!badge) {
       badge = document.createElement("span");
       badge.className = "hand-raised-badge";
-      badge.textContent = "✋";
+      badge.textContent = "\u270B";
       tile.appendChild(badge);
     }
   }
 };
 
 /**
- * handleMeetingHandLowered — Réception main baissée.
- * retire l'indicateur de sa tuile.
+ * handleMeetingHandLowered(data) - Recoit "meeting-hand-lower" et efface l'indicateur de main levee.
+ * Cherche la tuile groupTiles.get(data.userId) : retire la classe "hand-raised" et supprime le badge
+ * enfant .hand-raised-badge s'il existe. Sort sans rien faire si data ou data.userId manque ; aucun
+ * toast n'est affiche et aucun signal n'est renvoye.
  */
 Meetings.prototype.handleMeetingHandLowered = function(data) {
   if (!data || !data.userId) return;
@@ -2112,7 +2398,10 @@ Meetings.prototype.handleMeetingHandLowered = function(data) {
 };
 
 /**
- * Afficher le picker de réactions
+ * showMeetingReactions() - Ouvre ou ferme le picker d'emojis de l'ecran de reunion.
+ * Bascule #meeting-reaction-picker entre display "none" et "flex" : visible -> cache, cache ->
+ * visible. Sans effet si l'element n'existe pas. La fermeture automatique apres envoi est faite
+ * par sendMeetingReaction.
  */
 Meetings.prototype.showMeetingReactions = function() {
   const picker = document.getElementById("meeting-reaction-picker");
@@ -2122,7 +2411,11 @@ Meetings.prototype.showMeetingReactions = function() {
 };
 
 /**
- * sendMeetingReaction — Envoie la réaction choisie (emoji) au serveur pour diffusion à tous.
+ * sendMeetingReaction(emoji) - Diffuse un emoji a toute la salle et l'affiche localement.
+ * Sort sans groupRoomId ni emoji. Envoie le signal "meeting-reaction" {roomId, meetingId,
+ * reaction: emoji}, appelle showFloatingReaction(this.myId, emoji) pour l'animation locale, puis
+ * cache #meeting-reaction-picker (display "none"). Les autres participants le recoivent via
+ * handleMeetingReaction.
  */
 Meetings.prototype.sendMeetingReaction = function(emoji) {
   if (!this.groupRoomId || !emoji) return;
@@ -2139,8 +2432,10 @@ Meetings.prototype.sendMeetingReaction = function(emoji) {
 };
 
 /**
- * handleMeetingReaction — Réception d'une réaction d'un participant.
- * déclenche l'animation flottante.
+ * handleMeetingReaction(data) - Recoit "meeting-reaction" du serveur et lance l'animation flottante.
+ * Lit data.userId et data.reaction et les passe a showFloatingReaction, qui affiche le toast et
+ * l'emoji anime. Sort si data est absent ; aucune modification d'etat ni de DOM au-dela de
+ * l'animation declenchee.
  */
 Meetings.prototype.handleMeetingReaction = function(data) {
   if (!data) return;
@@ -2148,7 +2443,11 @@ Meetings.prototype.handleMeetingReaction = function(data) {
 };
 
 /**
- * showFloatingReaction — Anime un emoji flottant qui monte sur l'écran de réunion puis disparaît.
+ * showFloatingReaction(userId, emoji) - Anime un emoji qui monte sur l'ecran de reunion puis s'efface.
+ * Ajoute dans #meeting-reaction-overlay un div.floating-reaction (textContent = emoji) positionne a
+ * gauche entre 10% et 80% (aleatoire), puis le supprime du DOM apres 2500 ms via setTimeout. Si
+ * userId est fourni et different de this.myId, affiche aussi le toast "<userId>: <emoji>". Sans
+ * effet sans overlay ou sans emoji.
  */
 Meetings.prototype.showFloatingReaction = function(userId, emoji) {
   const overlay = document.getElementById("meeting-reaction-overlay");
@@ -2165,7 +2464,11 @@ Meetings.prototype.showFloatingReaction = function(userId, emoji) {
 };
 
 /**
- * Partage d'écran (réutilise le flux groupe)
+ * toggleMeetingScreenShare() - Demarre/stoppe le partage d'ecran via le mecanisme des appels de groupe.
+ * Appelle await this.toggleScreenShare() ; en cas d'erreur, log + toast "Partage d'ecran impossible"
+ * et sortie. Sinon, 300 ms apres (setTimeout), met a jour #meeting-screen-btn selon
+ * this.isScreenSharing : partage actif -> classes "active"+"sharing" et toast "Partage d'ecran
+ * active" ; sinon classes retirees.
  */
 Meetings.prototype.toggleMeetingScreenShare = async function() {
   const btn = document.getElementById("meeting-screen-btn");
@@ -2175,16 +2478,16 @@ Meetings.prototype.toggleMeetingScreenShare = async function() {
     }
   } catch (e) {
     console.error("screen share error", e);
-    this.showCallToast("Partage d'écran impossible");
+    this.showCallToast("Partage d'\u00E9cran impossible");
     return;
   }
-  // Mettre à jour le bouton
+  // Mettre \u00E0 jour le bouton
   setTimeout(() => {
     if (!btn) return;
     if (this.isScreenSharing) {
       btn.classList.add("active", "sharing");
       btn.innerHTML = '<i class="fa-solid fa-desktop"></i>';
-      this.showCallToast("Partage d'écran activé");
+      this.showCallToast("Partage d'\u00E9cran activ\u00E9");
     } else {
       btn.classList.remove("active", "sharing");
       btn.innerHTML = '<i class="fa-solid fa-desktop"></i>';
@@ -2193,7 +2496,12 @@ Meetings.prototype.toggleMeetingScreenShare = async function() {
 };
 
 /**
- * Ordre hôte : couper mon micro ou ma caméra
+ * handleMeetingForceMute(data) - Applique l'ordre de l'hote de couper/reactiver mon micro ou ma camera.
+ * data.muted (defaut true si absent) et data.media ("mic" ou "cam"). Pour "mic" : appelle
+ * toggleGroupMic seulement si l'etat local groupIsMuted differe de la demande, resynchronise
+ * #meeting-mic-btn (classe "active" + icone) et toast "L'hote a coupe/reactive votre micro". Pour
+ * "cam" : appelle toggleGroupCamera si besoin, resynchronise #meeting-cam-btn avec 200 ms de retard
+ * (apres le toggle), toast equivalent. Ignore tout autre media.
  */
 Meetings.prototype.handleMeetingForceMute = function(data) {
   if (!data) return;
@@ -2215,7 +2523,7 @@ Meetings.prototype.handleMeetingForceMute = function(data) {
         btn.innerHTML = '<i class="fa-solid fa-microphone"></i>';
       }
     }
-    this.showCallToast(muted ? "L'hôte a coupé votre micro" : "L'hôte a réactivé votre micro");
+    this.showCallToast(muted ? "L'h\u00F4te a coup\u00E9 votre micro" : "L'h\u00F4te a r\u00E9activ\u00E9 votre micro");
   } else if (data.media === "cam") {
     const needOff = muted && !this.groupIsCamOff;
     const needOn = !muted && this.groupIsCamOff;
@@ -2234,16 +2542,20 @@ Meetings.prototype.handleMeetingForceMute = function(data) {
         }
       }
     }, 200);
-    this.showCallToast(muted ? "L'hôte a coupé votre caméra" : "L'hôte a réactivé votre caméra");
+    this.showCallToast(muted ? "L'h\u00F4te a coup\u00E9 votre cam\u00E9ra" : "L'h\u00F4te a r\u00E9activ\u00E9 votre cam\u00E9ra");
   }
 };
 
 /**
- * Hôte : forcer mute micro/cam d'un participant
+ * hostMuteParticipant(targetUserId, media, muted = true) - (Hote) Coupe/reactive micro ou camera d'un participant.
+ * Reserve a isMeetingHost avec groupRoomId et targetUserId : sinon toast "Action reservee a l'hote"
+ * et sortie. Envoie le signal "meeting-host-mute" {meetingId, roomId, targetUserId, media ("mic" ou
+ * "cam"), muted} que le destinataire applique dans handleMeetingForceMute. Affiche un toast local de
+ * confirmation ("Micro coupe", "Camera reactivee"...).
  */
 Meetings.prototype.hostMuteParticipant = function(targetUserId, media, muted = true) {
   if (!this.isMeetingHost || !this.groupRoomId || !targetUserId) {
-    this.showCallToast("Action réservée à l'hôte");
+    this.showCallToast("Action r\u00E9serv\u00E9e \u00E0 l'h\u00F4te");
     return;
   }
   this.sendSignal({
@@ -2255,13 +2567,13 @@ Meetings.prototype.hostMuteParticipant = function(targetUserId, media, muted = t
     muted,
   });
   this.showCallToast(muted
-    ? (media === "mic" ? "Micro coupé" : "Caméra coupée")
-    : (media === "mic" ? "Micro réactivé" : "Caméra réactivée"));
+    ? (media === "mic" ? "Micro coup\u00E9" : "Cam\u00E9ra coup\u00E9e")
+    : (media === "mic" ? "Micro r\u00E9activ\u00E9" : "Cam\u00E9ra r\u00E9activ\u00E9e"));
 };
 
 /**
- * Quitter la réunion (avec confirmation)
- * Note: la version sans confirm est définie plus haut et appelée par endMeetingForEveryone.
+ * Quitter la r\u00E9union (avec confirmation)
+ * Note: la version sans confirm est d\u00E9finie plus haut et appel\u00E9e par endMeetingForEveryone.
  * Cette version demande confirmation pour le bouton "quitter".
  */
 Meetings.prototype.leaveMeetingWithConfirm = async function() {
@@ -2271,7 +2583,10 @@ Meetings.prototype.leaveMeetingWithConfirm = async function() {
 };
 
 /**
- * updateMeetingParticipantCount — Met à jour le compteur de participants affiché dans l'écran de réunion.
+ * updateMeetingParticipantCount() - Recalcule et affiche le nombre de participants dans le header de reunion.
+ * Ecrit dans #participant-count le nombre d'entrees de groupRoster avec state "JOINED" ; si le filtre
+ * donne 0, affiche 1 (moi seul). Sans effet si l'element n'existe pas. Appele notamment a la fin de
+ * showMeetingScreen.
  */
 Meetings.prototype.updateMeetingParticipantCount = function() {
   const el = document.getElementById("participant-count");
@@ -2305,44 +2620,56 @@ window.showMeetingChat = function() {
 };
 
 /**
- * handleMeetingCancelled — Réception meeting-cancelled.
- * la réunion a été annulée par l'hôte → message + reset.
+ * handleMeetingCancelled(data) - Recoit "meeting-cancelled" : la reunion planifiee a ete annulee par l'hote.
+ * Log data.meetingId, affiche le toast "Reunion annulee" puis ferme la vue "reunion creee"
+ * (closeMeetingCreatedView). Ne touche ni a la salle de groupe, ni au chronometre, ni a l'etat d'une
+ * reunion deja en cours.
  */
 Meetings.prototype.handleMeetingCancelled = function(data) {
-  console.log("📅 [MEETING] Réunion annulée:", data.meetingId);
-  this.showCallToast("Réunion annulée");
+  console.log("\uD83D\uDCC5 [MEETING] R\u00E9union annul\u00E9e:", data.meetingId);
+  this.showCallToast("R\u00E9union annul\u00E9e");
   this.closeMeetingCreatedView();
 };
 
 /**
- * handleMeetingList — Réception de la liste des réunions envoyée par le serveur (raccourci vers le rendu).
+ * handleMeetingList(data) - Recoit la reponse "meeting-list" du serveur et affiche l'ecran "Mes reunions".
+ * Log les compteurs data.upcoming (a venir) et data.past (passees) puis delegue tout le travail de
+ * rendu a showMeetingListView(data), qui construit ou reutilise le DOM de la vue et dessine les cartes.
  */
 Meetings.prototype.handleMeetingList = function(data) {
-  console.log("📅 [MEETING] Liste reçue:", data.upcoming.length, "à venir,", data.past.length, "passées");
+  console.log("\uD83D\uDCC5 [MEETING] Liste re\u00E7ue:", data.upcoming.length, "\u00E0 venir,", data.past.length, "pass\u00E9es");
   this.showMeetingListView(data);
 };
 
 /**
- * handleMeetingEnded — Réception meeting-ended.
- * la réunion est terminée pour tous → écran de fin + nettoyage.
+ * handleMeetingEnded(data) - Recoit "meeting-ended" : l'hote a termine la reunion pour tout le monde.
+ * Affiche le toast data.reason (ou "La reunion est terminee"), purge la musique d'attente
+ * (_broadcastWaitingMusicStop), ferme la salle d'attente et la vue "reunion creee"
+ * (closeMeetingWaitingView / closeMeetingCreatedView), puis endGroupCall(undefined) (leave + peers +
+ * medias + ecran + panneaux) et enfin resetMeetingState (champs, timers, musique).
  */
 Meetings.prototype.handleMeetingEnded = function(data) {
-  console.log("📅 [MEETING] Réunion terminée:", data.meetingId, "raison:", data.reason);
-  this.showCallToast(data.reason || "La réunion est terminée");
-  // Purge musique d'attente + compte à rebours + salle d'attente
+  console.log("\uD83D\uDCC5 [MEETING] R\u00E9union termin\u00E9e:", data.meetingId, "raison:", data.reason);
+  this.showCallToast(data.reason || "La r\u00E9union est termin\u00E9e");
+  // Purge musique d'attente + compte \u00E0 rebours + salle d'attente
   this._broadcastWaitingMusicStop();
   this.closeMeetingWaitingView();
   this.closeMeetingCreatedView();
-  // endGroupCall : leave signal + peers + médias + écran + panneaux
+  // endGroupCall : leave signal + peers + m\u00E9dias + \u00E9cran + panneaux
   this.endGroupCall(undefined);
-  // ÉTAT CENTRALISÉ : tous les champs + timers + musique en un seul appel
+  // \u00C9TAT CENTRALIS\u00C9 : tous les champs + timers + musique en un seul appel
   this.resetMeetingState();
 };
 
-// ===== UI LISTE DES RÉUNIONS =====
+// ===== UI LISTE DES R\u00C9UNIONS =====
 
 /**
- * showMeetingListView — Affiche la vue listant mes réunions planifiées (cartes avec code, heure, statut).
+ * showMeetingListView(data) - Affiche l'ecran "Mes reunions" et y rend la liste passee par handleMeetingList.
+ * Si this.meetingListView existe deja : rajoute la classe "active" et relance seulement
+ * _renderMeetingList(data). Sinon, injecte le DOM #meeting-list-view (header avec retour
+ * window.closeMeetingListView et bouton "+" window.createMeetingFromList, conteneur scrollable
+ * #meeting-list-content), le memorise dans this.meetingListView, ajoute "active" puis appelle
+ * _renderMeetingList(data).
  */
 Meetings.prototype.showMeetingListView = function(data) {
   if (this.meetingListView) {
@@ -2359,7 +2686,7 @@ Meetings.prototype.showMeetingListView = function(data) {
             <i class="fa-solid fa-arrow-left"></i>
           </button>
           <div class="contact-info">
-            <div class="contact-name">Mes réunions</div>
+            <div class="contact-name">Mes r\u00E9unions</div>
           </div>
           <button class="icon-btn-top" onclick="window.createMeetingFromList()">
             <i class="fa-solid fa-plus"></i>
@@ -2381,7 +2708,13 @@ Meetings.prototype.showMeetingListView = function(data) {
 };
 
 /**
- * _renderMeetingList — Dessine les cartes de la liste des réunions à partir des données reçues du serveur.
+ * _renderMeetingList(data) - Rend les cartes de reunions dans #meeting-list-content depuis data.upcoming/data.past.
+ * Section "A venir" : carte cliquable (data-action="details" + data-meeting-id) avec titre echappe,
+ * date/heure localisees fr-FR, badge Video/Audio, et boutons "Demarrer" (data-action="start" + code)
+ * et copie du code (data-action="copy"). Section "Passees" : cartes estompees avec statut colore
+ * (ended/cancelled). Si aucune reunion a venir : etat vide avec bouton "Creer une reunion". Pose un
+ * onclick delegue vers openMeetingDetails / startMeetingFromList / copyMeetingText ; sortie sans
+ * effet si le conteneur est absent.
  */
 Meetings.prototype._renderMeetingList = function(data) {
   const content = document.getElementById("meeting-list-content");
@@ -2389,10 +2722,10 @@ Meetings.prototype._renderMeetingList = function(data) {
 
   let html = "";
 
-  // Réunions à venir
+  // R\u00E9unions \u00E0 venir
   if (data.upcoming && data.upcoming.length > 0) {
     html += `<div style="margin-top: 16px;">
-      <div style="color: #8696a0; font-size: 13px; margin-bottom: 12px; padding-left: 8px;">À venir</div>`;
+      <div style="color: #8696a0; font-size: 13px; margin-bottom: 12px; padding-left: 8px;">\u00C0 venir</div>`;
 
     data.upcoming.forEach(meeting => {
       const date = new Date(meeting.scheduledAt);
@@ -2405,16 +2738,16 @@ Meetings.prototype._renderMeetingList = function(data) {
           <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
             <div style="flex: 1;">
               <div style="font-size: 16px; font-weight: 500; color: white; margin-bottom: 4px;">${window.escapeHtml(meeting.title || "R\u00e9union sans titre")}</div>
-              <div style="font-size: 13px; color: #8696a0;">${dateStr} à ${timeStr}</div>
+              <div style="font-size: 13px; color: #8696a0;">${dateStr} \u00E0 ${timeStr}</div>
             </div>
             <div style="background: ${meeting.isVideo ? '#00a884' : '#374045'}; padding: 4px 8px; border-radius: 6px; font-size: 11px; color: white;">
-              ${meeting.isVideo ? 'Vidéo' : 'Audio'}
+              ${meeting.isVideo ? 'Vid\u00E9o' : 'Audio'}
             </div>
           </div>
           <div style="display: flex; gap: 8px; margin-top: 12px;">
             <button data-action="start" data-meeting-code="${window.escapeHtml(meeting.code)}"
                     style="flex: 1; padding: 10px; background: #00a884; border: none; border-radius: 8px; color: white; font-size: 14px; cursor: pointer;">
-              Démarrer
+              D\u00E9marrer
             </button>
             <button data-action="copy" data-meeting-code="${window.escapeHtml(meeting.code)}" aria-label="Copier le code"
                     style="padding: 10px 16px; background: #374045; border: none; border-radius: 8px; color: white; font-size: 14px; cursor: pointer;">
@@ -2428,10 +2761,10 @@ Meetings.prototype._renderMeetingList = function(data) {
     html += `</div>`;
   }
 
-  // Réunions passées
+  // R\u00E9unions pass\u00E9es
   if (data.past && data.past.length > 0) {
     html += `<div style="margin-top: 16px;">
-      <div style="color: #8696a0; font-size: 13px; margin-bottom: 12px; padding-left: 8px;">Passées</div>`;
+      <div style="color: #8696a0; font-size: 13px; margin-bottom: 12px; padding-left: 8px;">Pass\u00E9es</div>`;
 
     data.past.forEach(meeting => {
       const date = new Date(meeting.scheduledAt);
@@ -2443,8 +2776,8 @@ Meetings.prototype._renderMeetingList = function(data) {
         cancelled: '#ef5350'
       };
       const statusLabels = {
-        ended: 'Terminée',
-        cancelled: 'Annulée'
+        ended: 'Termin\u00E9e',
+        cancelled: 'Annul\u00E9e'
       };
 
       html += `
@@ -2452,7 +2785,7 @@ Meetings.prototype._renderMeetingList = function(data) {
           <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
             <div style="flex: 1;">
               <div style="font-size: 16px; font-weight: 500; color: white; margin-bottom: 4px;">${window.escapeHtml(meeting.title || "R\u00e9union sans titre")}</div>
-              <div style="font-size: 13px; color: #8696a0;">${dateStr} à ${timeStr}</div>
+              <div style="font-size: 13px; color: #8696a0;">${dateStr} \u00E0 ${timeStr}</div>
             </div>
             <div style="background: ${statusColors[meeting.status] || '#374045'}; padding: 4px 8px; border-radius: 6px; font-size: 11px; color: white;">
               ${window.escapeHtml(statusLabels[meeting.status] || meeting.status || "\u00c9tat inconnu")}
@@ -2471,11 +2804,11 @@ Meetings.prototype._renderMeetingList = function(data) {
       <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 40px 16px;">
         <i class="fa-solid fa-calendar-plus" style="font-size: 48px; color: #374045;"></i>
         <div style="text-align: center; color: #8696a0; font-size: 14px;">
-          Aucune réunion à venir
+          Aucune r\u00E9union \u00E0 venir
         </div>
         <button onclick="window.createMeetingFromList()"
                 style="padding: 12px 24px; background: #00a884; border: none; border-radius: 20px; color: white; font-size: 15px; cursor: pointer;">
-          Créer une réunion
+          Cr\u00E9er une r\u00E9union
         </button>
       </div>
     `;
@@ -2492,7 +2825,10 @@ Meetings.prototype._renderMeetingList = function(data) {
 };
 
 /**
- * closeMeetingListView — Ferme la vue liste des réunions.
+ * closeMeetingListView() - Ferme puis supprime l'ecran "Mes reunions".
+ * Retire la classe "active" de this.meetingListView (transition CSS de 300 ms), puis dans un
+ * setTimeout supprime le noeud du DOM et remet this.meetingListView = null. Sans effet si la vue
+ * n'existe pas.
  */
 Meetings.prototype.closeMeetingListView = function() {
   if (this.meetingListView) {
@@ -2507,7 +2843,10 @@ Meetings.prototype.closeMeetingListView = function() {
 };
 
 /**
- * createMeetingFromList — Ouvre le formulaire de création de réunion depuis la vue liste.
+ * createMeetingFromList() - Ferme l'ecran "Mes reunions" puis ouvre le formulaire de creation.
+ * Enchene closeMeetingListView() puis showMeetingCreateView() sans editMeetingId, donc en mode
+ * creation vierge (pas en modification). Branche sur le bouton "+" du header de la liste et sur le
+ * bouton de l'etat vide rendu par _renderMeetingList.
  */
 Meetings.prototype.createMeetingFromList = function() {
   this.closeMeetingListView();
@@ -2515,7 +2854,10 @@ Meetings.prototype.createMeetingFromList = function() {
 };
 
 /**
- * startMeetingFromList — Démarre une réunion planifiée directement depuis la vue liste.
+ * startMeetingFromList(code) - Lance immediatement une reunion planifiee depuis sa carte de la liste.
+ * Ferme d'abord l'ecran "Mes reunions" (closeMeetingListView) puis appelle this.startMeeting(code),
+ * code etant le data-meeting-code porte par le bouton "Demarrer". La suite (rejoindre la salle,
+ * signalements serveur) est geree par startMeeting.
  */
 Meetings.prototype.startMeetingFromList = function(code) {
   this.closeMeetingListView();
@@ -2523,21 +2865,33 @@ Meetings.prototype.startMeetingFromList = function(code) {
 };
 
 /**
- * openMeetingDetails — Ouvre les détails d'une réunion de la liste (code, participants, options).
+ * openMeetingDetails(meetingId) - Ouvre une reunion de la liste en mode modification.
+ * Malgre son nom, n'affiche pas une fiche de lecture : delegue a showMeetingCreateView(meetingId),
+ * qui ouvre le formulaire pre-rempli (titre, date, participants...) via loadMeetingForEdit. Appelle
+ * par le clic sur le corps d'une carte (data-action="details") pose par _renderMeetingList.
  */
 Meetings.prototype.openMeetingDetails = function(meetingId) {
-  // Ouvrir l'écran de modification
+  // Ouvrir l'\u00E9cran de modification
   this.showMeetingCreateView(meetingId);
 };
 
-// ===== MÉTHODES DE RÉUNION =====
+// ===== M\u00C9THODES DE R\u00C9UNION =====
 
 /**
- * createMeeting — CRÉE une réunion.
- * rassemble tous les paramètres du formulaire (instantané/planifiée, accès direct/approbation, durée, musique d'attente) et envoie meeting-create.
+ * createMeeting(title, scheduledAt, durationMin, isVideo, participants, description, accessPolicy, waitingMusicTracks, instant) -
+ * Cree une reunion : valide les entrees puis envoie le signal "meeting-create" au serveur.
+ * instant=true (reunion instantanee) : le marqueur part au serveur ; les invites approuves
+ * attendront alors le demarrage de l'hote au lieu d'ouvrir la salle a scheduledAt.
+ * WebSocket ferme : relance connectWebSocket puis retente toutes les 200 ms pendant 20 s (drapeau
+ * meetingConnectionRetryPending anti-doublon). Refuse sans this.myId ou si scheduledAt n'est pas une
+ * date future. Memorise la demande dans _pendingMeetingCreate (requestId unique "mc_..." anti-doublon
+ * serveur, _setMeetingPhase(CREATE)) pour un rejeu apres deconnexion. Arme meetingCreateTimeout de
+ * 20 s : sans reponse, rejoue UNE fois la demande (toujours connecte et demande < 30 s), sinon toast
+ * d'echec et reset de meetingCreateTimeout / meetingCreateSubmitting / instantMeetingPending. Log un
+ * avertissement si waitingMusicTracks contient des dataUrl (musique a passer par upload HTTP).
  */
-Meetings.prototype.createMeeting = function(title, scheduledAt, durationMin, isVideo, participants, description = "", accessPolicy = "direct", waitingMusicTracks = []) {
-  console.log("📅 [MEETING] createMeeting appelé - wsReadyState:", this.wsReadyState, "wsId:", this.wsId);
+Meetings.prototype.createMeeting = function(title, scheduledAt, durationMin, isVideo, participants, description = "", accessPolicy = "direct", waitingMusicTracks = [], instant = false) {
+  console.log("\uD83D\uDCC5 [MEETING] createMeeting appel\u00E9 - wsReadyState:", this.wsReadyState, "wsId:", this.wsId);
 
   // Pour Cordova : utiliser wsReadyState, pour navigateur : utiliser ws.readyState
   const isConnected = this.wsReadyState === WebSocket.OPEN || (this.ws && this.ws.readyState === WebSocket.OPEN);
@@ -2545,8 +2899,8 @@ Meetings.prototype.createMeeting = function(title, scheduledAt, durationMin, isV
   if (!isConnected) {
     if (this.meetingConnectionRetryPending) return;
     this.meetingConnectionRetryPending = true;
-    this.showCallToast("Connexion au serveur…");
-    console.log("📅 [MEETING] WebSocket non connecté, tentative de connexion...");
+    this.showCallToast("Connexion au serveur\u2026");
+    console.log("\uD83D\uDCC5 [MEETING] WebSocket non connect\u00E9, tentative de connexion...");
     this.connectWebSocket();
 
     const deadline = Date.now() + 20000;
@@ -2554,13 +2908,13 @@ Meetings.prototype.createMeeting = function(title, scheduledAt, durationMin, isV
       const nowConnected = this.wsReadyState === WebSocket.OPEN || (this.ws && this.ws.readyState === WebSocket.OPEN);
       if (nowConnected) {
         this.meetingConnectionRetryPending = false;
-        this.createMeeting(title, scheduledAt, durationMin, isVideo, participants, description, accessPolicy, waitingMusicTracks);
+        this.createMeeting(title, scheduledAt, durationMin, isVideo, participants, description, accessPolicy, waitingMusicTracks, instant);
       } else if (Date.now() < deadline) {
         setTimeout(retryCreate, 200);
       } else {
         this.meetingConnectionRetryPending = false;
-        console.error("📅 [MEETING] WebSocket toujours non connecté après tentative");
-        this.showCallToast("Connexion au serveur impossible. Réessayez.");
+        console.error("\uD83D\uDCC5 [MEETING] WebSocket toujours non connect\u00E9 apr\u00E8s tentative");
+        this.showCallToast("Connexion au serveur impossible. R\u00E9essayez.");
       }
     };
     setTimeout(retryCreate, 150);
@@ -2574,16 +2928,16 @@ Meetings.prototype.createMeeting = function(title, scheduledAt, durationMin, isV
 
   const scheduledAtTimestamp = new Date(scheduledAt).getTime();
   if (isNaN(scheduledAtTimestamp) || scheduledAtTimestamp <= Date.now()) {
-    this.showCallToast("Date invalide (doit être dans le futur)");
+    this.showCallToast("Date invalide (doit \u00EAtre dans le futur)");
     return;
   }
 
-  // Mémoriser la demande pour pouvoir la REJOUER si la connexion WebSocket
-  // tombe juste après l'envoi (le socket natif peut se fermer pendant que
-  // wsReadyState vaut encore OPEN — log observable « Erreur WebSocket :
-  // closed » juste après l'envoi). La demande est rejouée automatiquement
-  // après la reconnexion (voir _retryPendingMeetingCreate), tant qu'elle a
-  // moins de 30 s ; sinon elle est abandonnée proprement.
+  // M\u00E9moriser la demande pour pouvoir la REJOUER si la connexion WebSocket
+  // tombe juste apr\u00E8s l'envoi (le socket natif peut se fermer pendant que
+  // wsReadyState vaut encore OPEN \u2014 log observable \u00AB Erreur WebSocket :
+  // closed \u00BB juste apr\u00E8s l'envoi). La demande est rejou\u00E9e automatiquement
+  // apr\u00E8s la reconnexion (voir _retryPendingMeetingCreate), tant qu'elle a
+  // moins de 30 s ; sinon elle est abandonn\u00E9e proprement.
   this._createRequestIdSeq = (this._createRequestIdSeq || 0) + 1;
   const createRequestId = `mc_${Date.now()}_${this._createRequestIdSeq}_${Math.random().toString(36).slice(2, 8)}`;
   this._setMeetingPhase(Meetings.MEETING_PHASES.CREATE);
@@ -2596,15 +2950,16 @@ Meetings.prototype.createMeeting = function(title, scheduledAt, durationMin, isV
     participants: participants || [],
     accessPolicy: accessPolicy || "direct",
     waitingMusicTracks,
+    instant: !!instant,
     requestId: createRequestId,
     sentAt: Date.now(),
   };
 
-  // DIAGNOSTIC : une musique embarquée en dataUrl fait des dizaines de Mo et
+  // DIAGNOSTIC : une musique embarqu\u00E9e en dataUrl fait des dizaines de Mo et
   // tue le WebSocket. Elle ne doit plus passer par ce message (upload HTTP).
   const musicBytes = (waitingMusicTracks || []).reduce((s, t) => s + ((t && t.dataUrl) ? t.dataUrl.length : 0), 0);
   if (musicBytes > 0) {
-    console.warn(`📅 [MEETING] meeting-create contient ${(musicBytes / 1048576).toFixed(1)} Mo de musique en WebSocket — à ne plus faire (utiliser l'upload HTTP)`);
+    console.warn(`\uD83D\uDCC5 [MEETING] meeting-create contient ${(musicBytes / 1048576).toFixed(1)} Mo de musique en WebSocket \u2014 \u00E0 ne plus faire (utiliser l'upload HTTP)`);
   }
 
   this.sendSignal({
@@ -2617,6 +2972,7 @@ Meetings.prototype.createMeeting = function(title, scheduledAt, durationMin, isV
     participants: participants || [],
     accessPolicy: accessPolicy || "direct",
     waitingMusicTracks,
+    instant: !!instant,
     requestId: createRequestId,
   });
 
@@ -2627,15 +2983,15 @@ Meetings.prototype.createMeeting = function(title, scheduledAt, durationMin, isV
     this.instantMeetingPending = false;
     const connected = this.wsReadyState === WebSocket.OPEN || (this.ws && this.ws.readyState === WebSocket.OPEN);
     this.showCallToast(connected
-      ? "Aucune réponse du serveur. Vérifie ta connexion puis réessaie."
-      : "Connexion au serveur interrompue. Vérifie ta connexion puis réessaie.");
+      ? "Aucune r\u00E9ponse du serveur. V\u00E9rifie ta connexion puis r\u00E9essaie."
+      : "Connexion au serveur interrompue. V\u00E9rifie ta connexion puis r\u00E9essaie.");
   };
   this.meetingCreateTimeout = setTimeout(() => {
-    // DIAGNOSTIC COMPLET : expliquer POURQUOI aucune réponse n'est arrivée
-    // (socket ouvert ? demande encore en file ? réponse perdue en route ?).
+    // DIAGNOSTIC COMPLET : expliquer POURQUOI aucune r\u00E9ponse n'est arriv\u00E9e
+    // (socket ouvert ? demande encore en file ? r\u00E9ponse perdue en route ?).
     const connectedNow = this.wsReadyState === WebSocket.OPEN || (this.ws && this.ws.readyState === WebSocket.OPEN);
     const pending = this._pendingMeetingCreate;
-    console.error("⏰ [MEETING] meeting-create : AUCUNE réponse du serveur après 20 s.", JSON.stringify({
+    console.error("\u23F0 [MEETING] meeting-create : AUCUNE r\u00E9ponse du serveur apr\u00E8s 20 s.", JSON.stringify({
       wsReadyState: this.wsReadyState,
       nativeReadyState: this.ws ? this.ws.readyState : null,
       connected: connectedNow,
@@ -2644,12 +3000,12 @@ Meetings.prototype.createMeeting = function(title, scheduledAt, durationMin, isV
       myId: this.myId || null,
       musicInWSMb: +(musicBytes / 1048576).toFixed(1),
     }));
-    // Auto-récupération UNE FOIS : si toujours connecté et demande < 30 s,
-    // on rejoue (le serveur déduplique par requestId — pas de 2e réunion).
-    // Évite les faux « Aucune réponse » quand le message s'est perdu en route.
+    // Auto-r\u00E9cup\u00E9ration UNE FOIS : si toujours connect\u00E9 et demande < 30 s,
+    // on rejoue (le serveur d\u00E9duplique par requestId \u2014 pas de 2e r\u00E9union).
+    // \u00C9vite les faux \u00AB Aucune r\u00E9ponse \u00BB quand le message s'est perdu en route.
     if (pending && connectedNow && !pending._replayed && Date.now() - pending.sentAt < 30000) {
       pending._replayed = true;
-      console.log("🔁 [MEETING] meeting-create : réponse toujours attendue — rejoue UNE fois la demande");
+      console.log("\uD83D\uDD01 [MEETING] meeting-create : r\u00E9ponse toujours attendue \u2014 rejoue UNE fois la demande");
       this.sendSignal({
         type: "meeting-create",
         title: pending.title,
@@ -2660,6 +3016,7 @@ Meetings.prototype.createMeeting = function(title, scheduledAt, durationMin, isV
         participants: pending.participants,
         accessPolicy: pending.accessPolicy,
         waitingMusicTracks: pending.waitingMusicTracks,
+        instant: !!pending.instant,
         requestId: pending.requestId,
       });
       this.meetingCreateTimeout = setTimeout(showCreateTimeoutToast, 20000);
@@ -2668,15 +3025,20 @@ Meetings.prototype.createMeeting = function(title, scheduledAt, durationMin, isV
     showCreateTimeoutToast();
   }, 20000);
 
-  console.log("📅 [MEETING] Demande de création de réunion envoyée avec politique:", accessPolicy);
+  console.log("\uD83D\uDCC5 [MEETING] Demande de cr\u00E9ation de r\u00E9union envoy\u00E9e avec politique:", accessPolicy);
 };
 
 /**
- * joinMeeting — REJOINT une réunion par code.
- * envoie meeting-join et route la réponse (joined / waiting / pending_approval / error).
+ * joinMeeting(code) - Rejoint une reunion par son code : normalise puis envoie le signal "meeting-join".
+ * normalizeMeetingCode(code) doit donner un code non vide (sinon toast "Code requis") ; il est stocke
+ * dans this.meetingPendingCode pour les reessais. Si le WebSocket est ferme : toast "Connexion en
+ * cours...", connectWebSocket() puis, 1 s apres (setTimeout), rappelle joinMeeting(meetingPendingCode)
+ * si connecte, sinon toast "Impossible de se connecter au serveur (timeout)". Refuse sans this.myId.
+ * La reponse du serveur (joined / waiting / approbation / erreur) est traitee par les handlers
+ * meeting-*, pas ici.
  */
 Meetings.prototype.joinMeeting = function(code) {
-  console.log("📅 [MEETING] joinMeeting appelé - wsReadyState:", this.wsReadyState, "wsId:", this.wsId);
+  console.log("\uD83D\uDCC5 [MEETING] joinMeeting appel\u00E9 - wsReadyState:", this.wsReadyState, "wsId:", this.wsId);
 
   const normalizedCode = this.normalizeMeetingCode(code);
   if (!normalizedCode) {
@@ -2684,7 +3046,7 @@ Meetings.prototype.joinMeeting = function(code) {
     return;
   }
 
-  // Stocker le code pour les réessais
+  // Stocker le code pour les r\u00E9essais
   this.meetingPendingCode = normalizedCode;
 
   // Pour Cordova : utiliser wsReadyState, pour navigateur : utiliser ws.readyState
@@ -2693,19 +3055,19 @@ Meetings.prototype.joinMeeting = function(code) {
   if (!isConnected) {
     // Tenter de connecter automatiquement
     this.showCallToast("Connexion en cours...");
-    console.log("📅 [MEETING] WebSocket non connecté, tentative de connexion...");
+    console.log("\uD83D\uDCC5 [MEETING] WebSocket non connect\u00E9, tentative de connexion...");
 
     this.connectWebSocket().then(() => {
-      console.log("📅 [MEETING] Connexion terminée, nouvel état wsReadyState:", this.wsReadyState);
+      console.log("\uD83D\uDCC5 [MEETING] Connexion termin\u00E9e, nouvel \u00E9tat wsReadyState:", this.wsReadyState);
 
       // Attendre un peu pour s'assurer que la connexion est stable
       setTimeout(() => {
         const nowConnected = this.wsReadyState === WebSocket.OPEN || (this.ws && this.ws.readyState === WebSocket.OPEN);
         if (nowConnected) {
-          console.log("📅 [MEETING] WebSocket maintenant connecté, tentative de rejoindre");
+          console.log("\uD83D\uDCC5 [MEETING] WebSocket maintenant connect\u00E9, tentative de rejoindre");
           this.joinMeeting(this.meetingPendingCode);
         } else {
-          console.error("📅 [MEETING] WebSocket toujours non connecté après tentative");
+          console.error("\uD83D\uDCC5 [MEETING] WebSocket toujours non connect\u00E9 apr\u00E8s tentative");
           this.showCallToast("Impossible de se connecter au serveur (timeout)");
         }
       }, 1000);
@@ -2724,11 +3086,15 @@ Meetings.prototype.joinMeeting = function(code) {
     code: this.meetingPendingCode,
   });
 
-  console.log("📅 [MEETING] Demande de rejoindre réunion envoyée pour code:", this.meetingPendingCode);
+  console.log("\uD83D\uDCC5 [MEETING] Demande de rejoindre r\u00E9union envoy\u00E9e pour code:", this.meetingPendingCode);
 };
 
 /**
- * listMeetings — Demande au serveur la liste de mes réunions (meeting-list).
+ * listMeetings() - Demande au serveur la liste des reunions de l'utilisateur courant.
+ * Verifie que le WebSocket est ouvert (this.wsReadyState ou this.ws.readyState) ; sinon
+ * affiche le toast "Connexion requise" et sort sans rien envoyer. Si connecte, envoie
+ * le message { type: "meeting-list" } via sendSignal ; la reponse serveur est traitee
+ * ailleurs pour remplir la liste affichee.
  */
 Meetings.prototype.listMeetings = function() {
   const isConnected = this.wsReadyState === WebSocket.OPEN || (this.ws && this.ws.readyState === WebSocket.OPEN);
@@ -2741,13 +3107,20 @@ Meetings.prototype.listMeetings = function() {
     type: "meeting-list",
   });
 
-  console.log("📅 [MEETING] Demande de liste de réunions envoyée");
+  console.log("\uD83D\uDCC5 [MEETING] Demande de liste de r\u00E9unions envoy\u00E9e");
 };
 
-// ===== UI RÉUNIONS =====
+// ===== UI R\u00C9UNIONS =====
 
 /**
- * showMeetingCreateView — Affiche le formulaire de création/planification de réunion (type, mode, politique d'accès, musique...).
+ * showMeetingCreateView(editMeetingId) - Affiche le formulaire de creation/planification de reunion.
+ * Stocke editMeetingId dans this.editingMeetingId. Si this.meetingCreateView existe, ajoute
+ * "active" et charge la reunion a editer. Sinon insere la vue #meeting-create-view : titre,
+ * description, mode Planifiee/Immediate (#meeting-mode-*), acces Direct/Approbation (access-*),
+ * date/heure (defaut demain 9h locale), duree 15-480 min, audio/video (#meeting-type-*),
+ * bouton "Annuler la reunion" (edit-actions, edition seulement) et picker de musique d'attente
+ * deduplique dans this.scheduledMusicFiles (absent en edition). Si editMeetingId, appelle
+ * ensuite loadMeetingForEdit.
  */
 Meetings.prototype.showMeetingCreateView = function(editMeetingId = null) {
   this.editingMeetingId = editMeetingId;
@@ -2768,7 +3141,7 @@ Meetings.prototype.showMeetingCreateView = function(editMeetingId = null) {
             <i class="fa-solid fa-arrow-left"></i>
           </button>
           <div class="contact-info">
-            <div class="contact-name">${editMeetingId ? 'Modifier la réunion' : 'Programmer une réunion'}</div>
+            <div class="contact-name">${editMeetingId ? 'Modifier la r\u00E9union' : 'Programmer une r\u00E9union'}</div>
           </div>
           <div style="width: 40px;"></div>
         </div>
@@ -2776,7 +3149,7 @@ Meetings.prototype.showMeetingCreateView = function(editMeetingId = null) {
         <div style="flex: 1; width: 100%; display: flex; flex-direction: column; gap: 20px; padding: 0 16px; overflow-y: auto;">
           <div>
             <label style="color: #8696a0; font-size: 13px; margin-bottom: 8px; display: block;">Titre *</label>
-            <input type="text" id="meeting-title" placeholder="Ex: Réunion d'équipe" maxlength="100"
+            <input type="text" id="meeting-title" placeholder="Ex: R\u00E9union d'\u00E9quipe" maxlength="100"
                    style="width: 100%; padding: 12px; background: #222d34; border: 1px solid #374045;
                           border-radius: 8px; color: white; font-size: 15px; outline: none;">
           </div>
@@ -2789,21 +3162,21 @@ Meetings.prototype.showMeetingCreateView = function(editMeetingId = null) {
           </div>
 
           <div>
-            <label style="color: #8696a0; font-size: 13px; margin-bottom: 8px; display: block;">Mode de réunion</label>
+            <label style="color: #8696a0; font-size: 13px; margin-bottom: 8px; display: block;">Mode de r\u00E9union</label>
             <div style="display: flex; gap: 10px;">
               <button id="meeting-mode-scheduled" class="meeting-type-btn active" onclick="window.selectMeetingMode('scheduled')">
                 <i class="fa-solid fa-calendar"></i>
-                <span>Planifiée</span>
+                <span>Planifi\u00E9e</span>
               </button>
               <button id="meeting-mode-instant" class="meeting-type-btn" onclick="window.selectMeetingMode('instant')">
                 <i class="fa-solid fa-bolt"></i>
-                <span>Immédiate</span>
+                <span>Imm\u00E9diate</span>
               </button>
             </div>
           </div>
 
           <div>
-            <label style="color: #8696a0; font-size: 13px; margin-bottom: 8px; display: block;">Politique d'accès</label>
+            <label style="color: #8696a0; font-size: 13px; margin-bottom: 8px; display: block;">Politique d'acc\u00E8s</label>
             <div style="display: flex; gap: 10px;">
               <button id="access-direct" class="meeting-type-btn active" onclick="window.selectAccessPolicy('direct')">
                 <i class="fa-solid fa-unlock"></i>
@@ -2824,7 +3197,7 @@ Meetings.prototype.showMeetingCreateView = function(editMeetingId = null) {
           </div>
 
           <div>
-            <label style="color: #8696a0; font-size: 13px; margin-bottom: 8px; display: block;">Durée (minutes) *</label>
+            <label style="color: #8696a0; font-size: 13px; margin-bottom: 8px; display: block;">Dur\u00E9e (minutes) *</label>
             <select id="meeting-duration"
                     style="width: 100%; padding: 12px; background: #222d34; border: 1px solid #374045;
                            border-radius: 8px; color: white; font-size: 15px; outline: none; cursor: pointer;">
@@ -2841,10 +3214,10 @@ Meetings.prototype.showMeetingCreateView = function(editMeetingId = null) {
           </div>
 
           ${editMeetingId ? '' : `<div class="scheduled-waiting-music-picker">
-            <label style="color:#8696a0;font-size:13px;margin-bottom:8px;display:block;">Musique pendant l’attente (optionnel)</label>
+            <label style="color:#8696a0;font-size:13px;margin-bottom:8px;display:block;">Musique pendant l\u2019attente (optionnel)</label>
             <label class="waiting-music-choose" for="meeting-scheduled-music-files">Choisir un morceau ou une liste</label>
             <input id="meeting-scheduled-music-files" type="file" accept="audio/*" multiple hidden>
-            <div id="meeting-scheduled-music-names" style="color:#8696a0;font-size:12px;margin-top:8px;">Aucun morceau sélectionné</div>
+            <div id="meeting-scheduled-music-names" style="color:#8696a0;font-size:12px;margin-top:8px;">Aucun morceau s\u00E9lectionn\u00E9</div>
           </div>`}
 
           <div>
@@ -2856,7 +3229,7 @@ Meetings.prototype.showMeetingCreateView = function(editMeetingId = null) {
               </button>
               <button id="meeting-type-video" class="meeting-type-btn active" onclick="window.selectMeetingType('video')">
                 <i class="fa-solid fa-video"></i>
-                <span>Vidéo</span>
+                <span>Vid\u00E9o</span>
               </button>
             </div>
           </div>
@@ -2865,7 +3238,7 @@ Meetings.prototype.showMeetingCreateView = function(editMeetingId = null) {
             <button onclick="window.cancelMeeting()"
                     style="flex: 1; padding: 12px; background: #ef5350; border: none; border-radius: 20px;
                            color: white; font-size: 15px; font-weight: 500; cursor: pointer;">
-              Annuler la réunion
+              Annuler la r\u00E9union
             </button>
           </div>
         </div>
@@ -2874,7 +3247,7 @@ Meetings.prototype.showMeetingCreateView = function(editMeetingId = null) {
           <button onclick="window.confirmCreateMeeting()"
                   style="width: 100%; padding: 14px; background: #00a884; border: none; border-radius: 24px;
                          color: white; font-size: 16px; font-weight: 500; cursor: pointer;">
-            ${editMeetingId ? 'Enregistrer les modifications' : 'Créer la réunion'}
+            ${editMeetingId ? 'Enregistrer les modifications' : 'Cr\u00E9er la r\u00E9union'}
           </button>
         </div>
       </div>
@@ -2891,25 +3264,30 @@ Meetings.prototype.showMeetingCreateView = function(editMeetingId = null) {
     const existingFiles = this.scheduledMusicFiles || [];
     this.scheduledMusicFiles = [...existingFiles, ...selectedFiles.filter((file) => !existingFiles.some((existing) => existing.name === file.name && existing.size === file.size && existing.lastModified === file.lastModified))];
     const names = document.getElementById("meeting-scheduled-music-names");
-    if (names) names.textContent = this.scheduledMusicFiles.length ? this.scheduledMusicFiles.map((file) => file.name).join(" • ") : "Aucun morceau sélectionné";
+    if (names) names.textContent = this.scheduledMusicFiles.length ? this.scheduledMusicFiles.map((file) => file.name).join(" \u2022 ") : "Aucun morceau s\u00E9lectionn\u00E9";
     musicInput.value = "";
   });
 
-  // Date par défaut (demain à 9h)
+  // Date par d\u00E9faut (demain \u00E0 9h)
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
   tomorrow.setHours(9, 0, 0, 0);
   tomorrow.setMinutes(tomorrow.getMinutes() - tomorrow.getTimezoneOffset());
   document.getElementById("meeting-datetime").value = tomorrow.toISOString().slice(0, 16);
 
-  // Charger si édition
+  // Charger si \u00E9dition
   if (editMeetingId) {
     this.loadMeetingForEdit(editMeetingId);
   }
 };
 
 /**
- * loadMeetingForEdit — Pré-remplit le formulaire de création pour MODIFIER une réunion existante.
+ * loadMeetingForEdit(meetingId) - Pre-remplit le formulaire de creation avec une reunion existante, pour modification.
+ * Charge la reunion via meetingService.loadMeetingById puis remplit #meeting-title,
+ * #meeting-description, #meeting-datetime (converti en heure locale) et #meeting-duration ;
+ * applique le type via selectMeetingType(meeting.isVideo ? "video" : "audio") et affiche
+ * #edit-actions (bouton d'annulation). Ne fait rien sans window.meetingService.
+ * En cas d'erreur : console.error + toast "Erreur lors du chargement".
  */
 Meetings.prototype.loadMeetingForEdit = async function(meetingId) {
   try {
@@ -2930,13 +3308,16 @@ Meetings.prototype.loadMeetingForEdit = async function(meetingId) {
       document.getElementById("edit-actions").style.display = "flex";
     }
   } catch (error) {
-    console.error("Erreur chargement réunion pour édition:", error);
+    console.error("Erreur chargement r\u00E9union pour \u00E9dition:", error);
     this.showCallToast("Erreur lors du chargement");
   }
 };
 
 /**
- * closeMeetingCreateView — Ferme le formulaire de création de réunion.
+ * closeMeetingCreateView() - Ferme le formulaire de creation de reunion.
+ * Retire la classe "active" de this.meetingCreateView puis, apres 300 ms (animation CSS),
+ * supprime l'element du DOM et remet this.meetingCreateView a null. Aucun effet si la vue
+ * n'existe pas. Ne touche ni this.editingMeetingId ni this.scheduledMusicFiles.
  */
 Meetings.prototype.closeMeetingCreateView = function() {
   if (this.meetingCreateView) {
@@ -2951,8 +3332,11 @@ Meetings.prototype.closeMeetingCreateView = function() {
 };
 
 /**
- * selectMeetingType — Choix du TYPE de réunion dans le formulaire.
- * vidéo ou audio seul.
+ * selectMeetingType(type) - Bascule la selection audio/video dans le formulaire de creation.
+ * Ajoute la classe "active" au bouton #meeting-type-audio ou #meeting-type-video selon que
+ * type vaut "audio" ou autre chose ("video"), et la retire a l'autre bouton.
+ * Ne modifie aucune donnee : l'etat reel est relu au moment de la creation
+ * (confirmCreateMeeting regarde la classe "active" de #meeting-type-video).
  */
 Meetings.prototype.selectMeetingType = function(type) {
   const audioBtn = document.getElementById("meeting-type-audio");
@@ -2968,8 +3352,11 @@ Meetings.prototype.selectMeetingType = function(type) {
 };
 
 /**
- * selectMeetingMode — Choix du MODE.
- * réunion instantanée ou planifiée à une heure.
+ * selectMeetingMode(mode) - Bascule le mode du formulaire : reunion planifiee ou immediate.
+ * mode="scheduled" : active #meeting-mode-scheduled et affiche le champ date/heure
+ * (#datetime-container en display:block). Sinon : active #meeting-mode-instant et cache
+ * #datetime-container (display:none). L'etat est relu par confirmCreateMeeting, qui passe
+ * la date a now+5 s en mode immediate.
  */
 Meetings.prototype.selectMeetingMode = function(mode) {
   const scheduledBtn = document.getElementById("meeting-mode-scheduled");
@@ -2988,8 +3375,11 @@ Meetings.prototype.selectMeetingMode = function(mode) {
 };
 
 /**
- * selectAccessPolicy — Choix de la POLITIQUE D'ACCÈS.
- * entrée directe ou approbation obligatoire par l'hôte.
+ * selectAccessPolicy(policy) - Bascule la politique d'acces du formulaire : direct ou approbation.
+ * Ajoute la classe "active" a #access-direct (entree libre avec le code) ou #access-approval
+ * (l'hote doit approuver les demandes d'entree) et la retire a l'autre bouton, selon que
+ * policy vaut "direct" ou autre. Etat relu par confirmCreateMeeting via la classe "active"
+ * de #access-approval, puis transmis a createMeeting.
  */
 Meetings.prototype.selectAccessPolicy = function(policy) {
   const directBtn = document.getElementById("access-direct");
@@ -3005,8 +3395,14 @@ Meetings.prototype.selectAccessPolicy = function(policy) {
 };
 
 /**
- * confirmCreateMeeting — Valide le formulaire de création.
- * contrôles de saisie puis envoi réel (meeting-create) + affichage de la vue « créée ».
+ * confirmCreateMeeting() - Valide le formulaire puis cree ou modifie la reunion.
+ * Relit titre, description, duree, type, mode et musique ; toast et sortie si titre vide,
+ * duree hors 15-480 min, ou (mode planifie) date absente ou posterieure d'au moins 1 minute
+ * impossible. Edition (this.editingMeetingId) : meetingService.updateMeeting puis fermeture.
+ * Sinon lit les fichiers audio en dataUrls (FileReader), initialise this.waitingMusic*
+ * et joue un apercu local (playWaitingMusicLocally, avec toast si lecture bloquee) ; garde
+ * les fichiers bruts dans this._pendingWaitingMusicFiles (televerses en HTTP apres creation,
+ * jamais dans le WS). Termine par createMeeting(...) qui envoie meeting-create.
  */
 Meetings.prototype.confirmCreateMeeting = async function() {
   if (this.meetingCreateSubmitting) return;
@@ -3023,7 +3419,7 @@ Meetings.prototype.confirmCreateMeeting = async function() {
   }
 
   if (!duration || duration < 15 || duration > 480) {
-    this.showCallToast("Durée invalide (15-480 minutes)");
+    this.showCallToast("Dur\u00E9e invalide (15-480 minutes)");
     return;
   }
 
@@ -3031,25 +3427,25 @@ Meetings.prototype.confirmCreateMeeting = async function() {
   let datetime;
 
   if (isInstant) {
-    // Réunion immédiate: commencer dans 5 secondes
+    // R\u00E9union imm\u00E9diate: commencer dans 5 secondes
     scheduledAtTimestamp = Date.now() + 5000;
     datetime = new Date(scheduledAtTimestamp).toISOString();
   } else {
-    // Réunion planifiée: date requise
+    // R\u00E9union planifi\u00E9e: date requise
     datetime = document.getElementById("meeting-datetime").value;
     if (!datetime) {
-      this.showCallToast("Veuillez sélectionner une date et heure");
+      this.showCallToast("Veuillez s\u00E9lectionner une date et heure");
       return;
     }
 
     scheduledAtTimestamp = new Date(datetime).getTime();
     if (isNaN(scheduledAtTimestamp) || scheduledAtTimestamp <= Date.now() + 60000) {
-      this.showCallToast("Date invalide (doit être dans le futur, au moins 1 minute)");
+      this.showCallToast("Date invalide (doit \u00EAtre dans le futur, au moins 1 minute)");
       return;
     }
   }
 
-  // Mode édition
+  // Mode \u00E9dition
   if (this.editingMeetingId) {
     try {
       const updates = {
@@ -3062,17 +3458,17 @@ Meetings.prototype.confirmCreateMeeting = async function() {
       };
 
       await meetingService.updateMeeting(this.editingMeetingId, updates);
-      this.showCallToast("Réunion modifiée avec succès");
+      this.showCallToast("R\u00E9union modifi\u00E9e avec succ\u00E8s");
       this.closeMeetingCreateView();
       this.editingMeetingId = null;
     } catch (error) {
-      console.error("Erreur modification réunion:", error);
+      console.error("Erreur modification r\u00E9union:", error);
       this.showCallToast("Erreur lors de la modification");
     }
     return;
   }
 
-  // Récupérer la politique d'accès
+  // R\u00E9cup\u00E9rer la politique d'acc\u00E8s
   const accessPolicy = document.getElementById("access-approval").classList.contains("active") ? "approval" : "direct";
 
   if (musicFiles.some((file) => !/^audio\//i.test(file.type))) {
@@ -3090,41 +3486,46 @@ Meetings.prototype.confirmCreateMeeting = async function() {
     })));
   } catch (error) {
     this.meetingCreateSubmitting = false;
-    console.error("Erreur lecture de la musique d’attente:", error);
+    console.error("Erreur lecture de la musique d\u2019attente:", error);
     this.showCallToast("Impossible de lire un des fichiers audio");
     return;
   }
   this.waitingMusicTracks = waitingMusicTracks;
   this.waitingMusicTrackIndex = 0;
   this.waitingMusicDataUrl = waitingMusicTracks[0]?.dataUrl || null;
-  this.waitingMusicTitle = waitingMusicTracks.map((track) => track.name).join(" • ");
+  this.waitingMusicTitle = waitingMusicTracks.map((track) => track.name).join(" \u2022 ");
   this.waitingMusicLocallyEnabled = true;
   this.waitingMusicLocallyPaused = false;
   this.waitingMusicStoppedForMeeting = false;
 
-  // APERÇU LOCAL IMMÉDIAT : l'hôte doit ENTENDRE que la musique choisie
-  // fonctionne (sinon un fichier illisible ou un échec d'envoi passerait
-  // inaperçu). Le clic sur « Créer » compte comme geste utilisateur, donc
-  // l'autoplay est autorisé par la WebView.
+  // APER\u00C7U LOCAL IMM\u00C9DIAT : l'h\u00F4te doit ENTENDRE que la musique choisie
+  // fonctionne (sinon un fichier illisible ou un \u00E9chec d'envoi passerait
+  // inaper\u00E7u). Le clic sur \u00AB Cr\u00E9er \u00BB compte comme geste utilisateur, donc
+  // l'autoplay est autoris\u00E9 par la WebView.
   this.playWaitingMusicLocally(0).then(() => {
     if (this.waitingMusicBlocked) {
-      this.showCallToast("⚠️ Musique enregistrée, mais lecture bloquée — elle démarrera en salle d'attente");
+      this.showCallToast("\u26A0\uFE0F Musique enregistr\u00E9e, mais lecture bloqu\u00E9e \u2014 elle d\u00E9marrera en salle d'attente");
     } else {
-      this.showCallToast(`🎧 Aperçu : « ${waitingMusicTracks[0]?.name || "musique"} » joue en local`);
+      this.showCallToast(`\uD83C\uDFA7 Aper\u00E7u : \u00AB ${waitingMusicTracks[0]?.name || "musique"} \u00BB joue en local`);
     }
   });
 
   // ANTI-SATURATION WS : les dataUrls de la musique ne passent PLUS dans le
   // message meeting-create (un message de dizaines de Mo faisait mourir le
-  // socket => « Aucune réponse du serveur » répétée + création impossible).
-  // Les fichiers sont téléversés en HTTP après la création (voir
-  // handleMeetingCreated) ; on garde ici un aperçu LOCAL pour l'hôte.
+  // socket => \u00AB Aucune r\u00E9ponse du serveur \u00BB r\u00E9p\u00E9t\u00E9e + cr\u00E9ation impossible).
+  // Les fichiers sont t\u00E9l\u00E9vers\u00E9s en HTTP apr\u00E8s la cr\u00E9ation (voir
+  // handleMeetingCreated) ; on garde ici un aper\u00E7u LOCAL pour l'h\u00F4te.
   this._pendingWaitingMusicFiles = musicFiles.filter(Boolean);
   this.createMeeting(title, datetime, duration, isVideo, [], description, accessPolicy, []);
 };
 
 /**
- * cancelMeeting — (Hôte) annule une réunion planifiée (meeting-cancel) — notifie les invités et ferme la salle si ouverte.
+ * cancelMeeting() - (Hote) annule la reunion en cours d'edition apres confirmation.
+ * Sans effet si this.editingMeetingId est vide. Affiche confirmMeetingAction("Annuler la reunion")
+ * ; si confirme et WebSocket ouvert, envoie { type: "meeting-cancel", meetingId } via sendSignal
+ * (le serveur notifie les invites et ferme la salle), affiche le toast "Reunion annulee", ferme
+ * le formulaire, remet this.editingMeetingId a null et relance listMeetings si la liste est
+ * affichee (this.meetingListView). En cas d'erreur : console.error + toast.
  */
 Meetings.prototype.cancelMeeting = async function() {
   if (!this.editingMeetingId) return;
@@ -3137,24 +3538,29 @@ Meetings.prototype.cancelMeeting = async function() {
         return;
       }
       this.sendSignal({ type: "meeting-cancel", meetingId: this.editingMeetingId });
-      this.showCallToast("Réunion annulée");
+      this.showCallToast("R\u00E9union annul\u00E9e");
       this.closeMeetingCreateView();
       this.editingMeetingId = null;
 
-      // Rafraîchir la liste si affichée
+      // Rafra\u00EEchir la liste si affich\u00E9e
       if (this.meetingListView) {
         this.listMeetings();
       }
     } catch (error) {
-      console.error("Erreur annulation réunion:", error);
+      console.error("Erreur annulation r\u00E9union:", error);
       this.showCallToast("Erreur lors de l'annulation");
     }
   }
 };
 
 /**
- * showMeetingCreatedView — Affiche la vue « Réunion créée ».
- * code, lien partageable, contrôles musique d'attente, boutons Démarrer/Stop.
+ * showMeetingCreatedView(data) - Affiche l'ecran "Reunion creee" : titre, date, code, lien et controles musique d'attente.
+ * Si this.meetingCreatedView existe, le re-active et synchronise les boutons musique. Sinon
+ * insere #meeting-created-view : recap (titre/date/duree/type), bloc code (copy-code ->
+ * copyMeetingCode), bloc lien (copy-link -> copyMeetingText), section musique (music-toggle ->
+ * toggleWaitingMusicLocally ; music-stop-local -> stopWaitingMusicLocally + toast) et boutons
+ * start -> startMeeting(data.code) et share -> shareMeetingLink(data.link). Les clics sont
+ * delegues sur la vue via les attributs data-created-action.
  */
 Meetings.prototype.showMeetingCreatedView = function(data) {
   if (this.meetingCreatedView) {
@@ -3171,7 +3577,7 @@ Meetings.prototype.showMeetingCreatedView = function(data) {
             <i class="fa-solid fa-arrow-left"></i>
           </button>
           <div class="contact-info">
-            <div class="contact-name">Réunion créée</div>
+            <div class="contact-name">R\u00E9union cr\u00E9\u00E9e</div>
           </div>
           <div style="width: 40px;"></div>
         </div>
@@ -3194,12 +3600,12 @@ Meetings.prototype.showMeetingCreatedView = function(data) {
               })}
             </div>
             <div style="font-size: 12px; color: #8696a0; margin-top: 2px;">
-              Durée: ${data.durationMin} min • ${data.isVideo ? 'Vidéo' : 'Audio'}
+              Dur\u00E9e: ${data.durationMin} min \u2022 ${data.isVideo ? 'Vid\u00E9o' : 'Audio'}
             </div>
           </div>
 
           <div style="background: #222d34; padding: 12px; border-radius: 10px; width: 100%; text-align: center;">
-            <div style="font-size: 11px; color: #8696a0; margin-bottom: 6px;">Code de la réunion</div>
+            <div style="font-size: 11px; color: #8696a0; margin-bottom: 6px;">Code de la r\u00E9union</div>
             <div style="font-size: 22px; font-weight: 600; color: #00a884; letter-spacing: 2px; margin-bottom: 8px;">
               ${window.escapeHtml(data.code || "") }
             </div>
@@ -3230,14 +3636,14 @@ Meetings.prototype.showMeetingCreatedView = function(data) {
               <strong style="color:white; font-size:13px;"><i class="fa-solid fa-music"></i> Musique d'attente</strong>
               <span id="waiting-music-track-pos" style="color:#8696a0; font-size:12px;"></span>
             </div>
-            <span id="meeting-waiting-music-title" class="waiting-music-title">Aucune musique sélectionnée</span>
+            <span id="meeting-waiting-music-title" class="waiting-music-title">Aucune musique s\u00E9lectionn\u00E9e</span>
             <span id="waiting-music-status" class="waiting-music-status"></span>
             <div style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;">
               <button id="meeting-waiting-music-toggle" data-created-action="music-toggle" type="button" disabled
                       style="flex:1; min-height:38px; padding:0 12px; background:#00a884; border:none; border-radius:16px;
-                             color:white; font-size:13px; cursor:pointer;">Écouter la musique</button>
+                             color:white; font-size:13px; cursor:pointer;">\u00C9couter la musique</button>
               <button id="meeting-waiting-music-stop-local" data-created-action="music-stop-local" type="button" disabled
-                      title="Arrête la musique uniquement sur VOTRE écran — les participants continuent de l'entendre"
+                      title="Arr\u00EAte la musique uniquement sur VOTRE \u00E9cran \u2014 les participants continuent de l'entendre"
                       style="flex:1; min-height:38px; padding:0 12px; background:#374045; border:none; border-radius:16px;
                              color:white; font-size:13px; cursor:pointer;">
                 <i class="fa-solid fa-stop"></i> Stop (chez moi)
@@ -3251,7 +3657,7 @@ Meetings.prototype.showMeetingCreatedView = function(data) {
                            color: white; font-size: 15px; font-weight: 500; cursor: pointer; display: flex;
                            align-items: center; justify-content: center; gap: 8px;">
               <i class="fa-solid fa-play"></i>
-              Démarrer maintenant
+              D\u00E9marrer maintenant
             </button>
             <button data-created-action="share"
                     style="width: 100%; padding: 12px; background: #374045; border: none; border-radius: 20px;
@@ -3277,16 +3683,19 @@ Meetings.prototype.showMeetingCreatedView = function(data) {
     if (action === "music-toggle") this.toggleWaitingMusicLocally();
     if (action === "music-stop-local") {
       this.stopWaitingMusicLocally();
-      this.showCallToast("⏹ Musique arrêtée chez vous — les participants l'entendent toujours");
+      this.showCallToast("\u23F9 Musique arr\u00EAt\u00E9e chez vous \u2014 les participants l'entendent toujours");
     }
   });
-  // Synchroniser les boutons musique avec l'état réel (morceaux présents ?)
+  // Synchroniser les boutons musique avec l'\u00E9tat r\u00E9el (morceaux pr\u00E9sents ?)
   this.updateWaitingMusicControls();
   this.meetingCreatedView.classList.add("active");
 };
 
 /**
- * closeMeetingCreatedView — Ferme la vue « Réunion créée ».
+ * closeMeetingCreatedView() - Ferme l'ecran "Reunion creee".
+ * Retire la classe "active" de this.meetingCreatedView puis, apres 300 ms (animation CSS),
+ * supprime l'element du DOM et remet this.meetingCreatedView a null. Aucun effet si la vue
+ * n'existe pas. N'arrete pas la musique d'attente locale.
  */
 Meetings.prototype.closeMeetingCreatedView = function() {
   if (this.meetingCreatedView) {
@@ -3301,7 +3710,10 @@ Meetings.prototype.closeMeetingCreatedView = function() {
 };
 
 /**
- * copyMeetingCode — Copie le code de la réunion dans le presse-papiers + toast.
+ * copyMeetingCode(code) - Copie le code de la reunion dans le presse-papiers.
+ * Toast "Code indisponible" et sortie si code vide. Prefere navigator.clipboard.writeText
+ * (toast "Code copie: <code>" au succes, "Echec de la copie" sinon) ; sinon retombe sur
+ * la methode de secours copyMeetingText(code, "Code").
  */
 Meetings.prototype.copyMeetingCode = function(code) {
   if (!code) {
@@ -3310,8 +3722,8 @@ Meetings.prototype.copyMeetingCode = function(code) {
   }
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(code).then(
-      () => this.showCallToast("Code copié: " + code),
-      () => this.showCallToast("Échec de la copie")
+      () => this.showCallToast("Code copi\u00E9: " + code),
+      () => this.showCallToast("\u00C9chec de la copie")
     );
   } else {
     this.copyMeetingText(code, "Code");
@@ -3319,47 +3731,58 @@ Meetings.prototype.copyMeetingCode = function(code) {
 };
 
 /**
- * shareMeetingLink — Partage le lien d'invitation de la réunion (navigator.share si dispo, sinon copie).
+ * shareMeetingLink(link) - Partage le lien d'invitation de la reunion.
+ * Si navigator.share existe : feuille de partage (titre "Rejoindre ma reunion", url=link),
+ * annulation ignoree en console.log. Sinon copie via navigator.clipboard.writeText (toast
+ * "Lien copie" ou "Echec de la copie") ; sinon fallback copyMeetingText(link, "Lien").
  */
 Meetings.prototype.shareMeetingLink = function(link) {
   if (navigator.share) {
     navigator.share({
-      title: "Rejoindre ma réunion",
-      text: "Rejoins ma réunion via ce lien :",
+      title: "Rejoindre ma r\u00E9union",
+      text: "Rejoins ma r\u00E9union via ce lien :",
       url: link,
     }).catch((err) => console.log("Share error:", err));
   } else if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(link).then(
-      () => this.showCallToast("Lien copié"),
-      () => this.showCallToast("Échec de la copie")
+      () => this.showCallToast("Lien copi\u00E9"),
+      () => this.showCallToast("\u00C9chec de la copie")
     );
   } else {
     this.copyMeetingText(link, "Lien");
   }
 };
 
-// ===== RÉUNION INSTANTANÉE (équivalent de "Nouvelle réunion" dans Google Meet) =====
+// ===== R\u00C9UNION INSTANTAN\u00C9E (\u00E9quivalent de "Nouvelle r\u00E9union" dans Google Meet) =====
 /**
- * startInstantMeeting — Démarre immédiatement une réunion instantanée (création + démarrage en un geste).
+ * startInstantMeeting() - Cree et programme le demarrage immediat d'une reunion instantanee.
+ * Anti double-clic : this.instantMeetingPending=true puis remis a false par un setTimeout
+ * de 25 s (securite si la creation echoue). Appelle createMeeting("Reunion de <myId>",
+ * date now+3 s en ISO, duree 480 min, video, aucun invite, description vide, acces "direct")
+ * ; le message meeting-create part ensuite et handleMeetingCreated poursuit l'affichage.
  */
 Meetings.prototype.startInstantMeeting = function() {
   if (this.instantMeetingPending) return; // anti double-clic
   this.instantMeetingPending = true;
-  setTimeout(() => { this.instantMeetingPending = false; }, 25000); // sécurité si la création échoue
+  setTimeout(() => { this.instantMeetingPending = false; }, 25000); // s\u00E9curit\u00E9 si la cr\u00E9ation \u00E9choue
 
   this.createMeeting(
-    "Réunion de " + (this.myId || "moi"),
-    new Date(Date.now() + 3000).toISOString(), // démarre dans 3 s
-    480,       // durée max autorisée par le serveur
-    true,      // vidéo
-    [],        // pas d'invités : on partage le code
+    "R\u00E9union de " + (this.myId || "moi"),
+    new Date(Date.now() + 3000).toISOString(), // d\u00E9marre dans 3 s
+    480,       // dur\u00E9e max autoris\u00E9e par le serveur
+    true,      // vid\u00E9o
+    [],        // pas d'invit\u00E9s : on partage le code
     "",
-    "direct"   // entrée libre avec le code
+    "direct",  // entr\u00E9e libre avec le code
+    [],        // pas de musique d'attente en instantan\u00E9
+    true       // instantan\u00E9e : l'invit\u00E9 approuv\u00E9 attend le d\u00E9marrage de l'h\u00F4te
   );
 };
 
 /**
- * startMeetingFromCreated — (Hôte) démarre la réunion depuis la vue « créée ».
+ * startMeetingFromCreated(code) - (Hote) ferme l'ecran "Reunion creee" puis demarre la reunion.
+ * Enchene simplement closeMeetingCreatedView() puis startMeeting(code), qui enverra le
+ * message { type: "meeting-force-start" } au serveur.
  */
 Meetings.prototype.startMeetingFromCreated = function(code) {
   this.closeMeetingCreatedView();
@@ -3367,10 +3790,16 @@ Meetings.prototype.startMeetingFromCreated = function(code) {
 };
 
 /**
- * startMeeting — (Hôte) démarre la réunion planifiée AVANT l'heure (forceStart, recalcul de la durée) ou à l'heure.
+ * startMeeting(code) - (Hote) demande au serveur le demarrage force de la reunion (avant l'heure ou a l'heure).
+ * Normalise le code (normalizeMeetingCode, toast "Code requis" si vide) et verifie le WebSocket
+ * (toast "Connexion requise" sinon). Passe en mode reunion cote client avant la reponse serveur :
+ * this.groupIsMeeting=true, stopWaitingMusicLocally() + this.waitingMusicStoppedForMeeting=true,
+ * this.groupDowngradingToOneToOne=false, stocke this.meetingPendingCode=cleanCode, puis envoie
+ * { type: "meeting-force-start", code } via sendSignal. La confirmation serveur declenche la
+ * suite (salle d'attente ou entree directe).
  */
 Meetings.prototype.startMeeting = function(code) {
-  console.log("📅 [MEETING] startMeeting appelé pour code:", code);
+  console.log("\uD83D\uDCC5 [MEETING] startMeeting appel\u00E9 pour code:", code);
 
   const cleanCode = this.normalizeMeetingCode(code);
   if (!cleanCode) {
@@ -3384,8 +3813,8 @@ Meetings.prototype.startMeeting = function(code) {
     return;
   }
 
-  // On marque immédiatement la réunion comme live côté client pour empêcher toute
-  // rebasculer automatiquement en 1-à-1 tant que la confirmation serveur n'est pas revenue.
+  // On marque imm\u00E9diatement la r\u00E9union comme live c\u00F4t\u00E9 client pour emp\u00EAcher toute
+  // rebasculer automatiquement en 1-\u00E0-1 tant que la confirmation serveur n'est pas revenue.
   this.groupIsMeeting = true;
   this.waitingMusicStoppedForMeeting = true;
   this.stopWaitingMusicLocally();
@@ -3396,11 +3825,15 @@ Meetings.prototype.startMeeting = function(code) {
     code: cleanCode,
   });
 
-  console.log("📅 [MEETING] Demande de démarrage forcé pour:", cleanCode);
+  console.log("\uD83D\uDCC5 [MEETING] Demande de d\u00E9marrage forc\u00E9 pour:", cleanCode);
 };
 
 /**
- * showMeetingJoinView — Affiche l'écran de saisie du code pour rejoindre une réunion.
+ * showMeetingJoinView(prefillCode) - Affiche l'ecran de saisie du code pour rejoindre une reunion.
+ * Si this.meetingJoinView existe, le re-active et pre-remplit #meeting-code-input avec
+ * prefillCode. Sinon insere la vue #meeting-join-view : champ code (uppercase, caracteres
+ * [A-Z0-9-] seulement, max 11, filtre en direct via oninput) et bouton "Rejoindre"
+ * (confirmJoinMeeting). Focus automatique du champ apres 100 ms.
  */
 Meetings.prototype.showMeetingJoinView = function(prefillCode) {
   if (this.meetingJoinView) {
@@ -3420,7 +3853,7 @@ Meetings.prototype.showMeetingJoinView = function(prefillCode) {
             <i class="fa-solid fa-arrow-left"></i>
           </button>
           <div class="contact-info">
-            <div class="contact-name">Rejoindre une réunion</div>
+            <div class="contact-name">Rejoindre une r\u00E9union</div>
           </div>
           <div style="width: 40px;"></div>
         </div>
@@ -3432,7 +3865,7 @@ Meetings.prototype.showMeetingJoinView = function(prefillCode) {
           </div>
 
           <div style="width: 100%;">
-            <label style="color: #8696a0; font-size: 13px; margin-bottom: 8px; display: block;">Code de la réunion</label>
+            <label style="color: #8696a0; font-size: 13px; margin-bottom: 8px; display: block;">Code de la r\u00E9union</label>
             <input type="text" id="meeting-code-input" placeholder="ABC-123-XYZ" maxlength="11"
                    style="width: 100%; padding: 16px; background: #222d34; border: 1px solid #374045;
                           border-radius: 12px; color: white; font-size: 20px; font-weight: 500; text-align: center;
@@ -3464,7 +3897,9 @@ Meetings.prototype.showMeetingJoinView = function(prefillCode) {
 };
 
 /**
- * closeMeetingJoinView — Ferme l'écran de saisie du code.
+ * closeMeetingJoinView() - Ferme l'ecran de saisie du code.
+ * Retire la classe "active" de this.meetingJoinView puis, apres 300 ms (animation CSS),
+ * supprime l'element du DOM et remet this.meetingJoinView a null. Aucun effet si absent.
  */
 Meetings.prototype.closeMeetingJoinView = function() {
   if (this.meetingJoinView) {
@@ -3478,11 +3913,18 @@ Meetings.prototype.closeMeetingJoinView = function() {
   }
 };
 
-// ===== ÉCRAN DE PRÉVISUALISATION (NOUVEAU) =====
+// ===== \u00C9CRAN DE PR\u00C9VISUALISATION (NOUVEAU) =====
 
 /**
- * showMeetingPreviewView — Affiche l'APERÇU caméra/micro avant d'entrer.
- * choix des périphériques, micro/caméra activés ou non au départ.
+ * showMeetingPreviewView(code, meetingIsVideo) - Affiche l'apercu camera/micro avant d'entrer dans la reunion.
+ * Passe la phase a PREVIEW (_setMeetingPhase), re-active la vue si elle existe deja, sinon
+ * insere #meeting-preview-view : video #preview-video, boutons #preview-mic-btn/#preview-cam-btn,
+ * selecteurs camera/micro (selectCamera/selectMicrophone), carte code (copie -> copyMeetingText)
+ * et bouton "Rejoindre" -> confirmJoinMeetingFromPreview. Ajoute "meeting-ui-active" au body,
+ * initialise meetingMediaAdapter, met previewMicEnabled et previewCamEnabled a true puis lance
+ * startPreview() puis loadPreviewDevices(). Charge aussi titre/organisateur via
+ * meetingService.loadMeetingByCode et complete previewMeetingIsVideo (stockee) si
+ * meetingIsVideo n'est pas un booleen.
  */
 Meetings.prototype.showMeetingPreviewView = async function(code, meetingIsVideo) {
   this._setMeetingPhase(Meetings.MEETING_PHASES.PREVIEW);
@@ -3492,7 +3934,7 @@ Meetings.prototype.showMeetingPreviewView = async function(code, meetingIsVideo)
   }
   this.previewMeetingIsVideo = typeof meetingIsVideo === "boolean" ? meetingIsVideo : null;
 
-  // Initialiser l'adaptateur média
+  // Initialiser l'adaptateur m\u00E9dia
   if (window.meetingMediaAdapter && window.callManager) {
     meetingMediaAdapter.initialize(window.callManager);
   }
@@ -3505,7 +3947,7 @@ Meetings.prototype.showMeetingPreviewView = async function(code, meetingIsVideo)
             <i class="fa-solid fa-arrow-left"></i>
           </button>
           <div class="contact-info">
-            <div class="contact-name">Prévisualisation</div>
+            <div class="contact-name">Pr\u00E9visualisation</div>
           </div>
           <div style="width: 40px;"></div>
         </div>
@@ -3536,30 +3978,30 @@ Meetings.prototype.showMeetingPreviewView = async function(code, meetingIsVideo)
           </div>
 
           <div class="device-selector" id="camera-selector-container" style="display: none;">
-            <label style="color: #8696a0; font-size: 13px; margin-bottom: 8px; display: block;">Caméra</label>
+            <label style="color: #8696a0; font-size: 13px; margin-bottom: 8px; display: block;">Cam\u00E9ra</label>
             <select id="camera-select" onchange="window.selectCamera(this.value)">
-              <option value="">Caméra par défaut</option>
+              <option value="">Cam\u00E9ra par d\u00E9faut</option>
             </select>
           </div>
 
           <div class="device-selector" id="mic-selector-container" style="display: none;">
             <label style="color: #8696a0; font-size: 13px; margin-bottom: 8px; display: block;">Microphone</label>
             <select id="mic-select" onchange="window.selectMicrophone(this.value)">
-              <option value="">Microphone par défaut</option>
+              <option value="">Microphone par d\u00E9faut</option>
             </select>
           </div>
           <div class="meeting-code-card">
             <div>
-              <span>Code de la réunion</span>
+              <span>Code de la r\u00E9union</span>
               <strong>${window.escapeHtml(code)}</strong>
             </div>
-            <button class="meeting-code-copy" data-action="copy-meeting-code" aria-label="Copier le code de la réunion">
+            <button class="meeting-code-copy" data-action="copy-meeting-code" aria-label="Copier le code de la r\u00E9union">
               <i class="fa-solid fa-copy"></i>
             </button>
           </div>
         </div>
         <button class="join-button" id="join-meeting-btn" data-action="join-meeting-code">
-          Rejoindre la réunion
+          Rejoindre la r\u00E9union
         </button>
       </div>
     </div>
@@ -3574,13 +4016,13 @@ Meetings.prototype.showMeetingPreviewView = async function(code, meetingIsVideo)
     if (event.target.closest("[data-action=join-meeting-code]")) this.confirmJoinMeetingFromPreview(code);
   });
 
-  // Afficher la prévisualisation sans attendre la requête réseau des détails.
+  // Afficher la pr\u00E9visualisation sans attendre la requ\u00EAte r\u00E9seau des d\u00E9tails.
   this.previewMicEnabled = true;
   this.previewCamEnabled = true;
   this.previewStream = null;
   this.startPreview().then(() => this.loadPreviewDevices());
 
-  // Charger les infos de la réunion
+  // Charger les infos de la r\u00E9union
   try {
     if (window.meetingService) {
       const meeting = await meetingService.loadMeetingByCode(code);
@@ -3589,20 +4031,24 @@ Meetings.prototype.showMeetingPreviewView = async function(code, meetingIsVideo)
       }
       const titleEl = document.getElementById("preview-meeting-title");
       const orgEl = document.getElementById("preview-meeting-organizer");
-      if (titleEl) titleEl.textContent = (meeting && meeting.title) || "Réunion";
+      if (titleEl) titleEl.textContent = (meeting && meeting.title) || "R\u00E9union";
       if (orgEl) orgEl.innerHTML = `
         <i class="fa-solid fa-user"></i>
         <span>Organisateur: ${window.escapeHtml((meeting && meeting.createdBy) || "Inconnu")}</span>
       `;
     }
   } catch (error) {
-    console.error("Erreur chargement réunion:", error);
+    console.error("Erreur chargement r\u00E9union:", error);
   }
 
 };
 
 /**
- * closeMeetingPreviewView — Ferme l'aperçu caméra/micro et libère son flux.
+ * closeMeetingPreviewView() - Ferme l'apercu camera/micro et libere le flux media.
+ * Appelle stopPreview() (stop des pistes de this.previewStream + meetingMediaAdapter.stopPreview),
+ * retire "meeting-ui-active" du body, puis retire la classe "active" de this.meetingPreviewView
+ * et, apres 300 ms (animation CSS), supprime l'element du DOM et remet this.meetingPreviewView
+ * a null.
  */
 Meetings.prototype.closeMeetingPreviewView = function() {
   this.stopPreview();
@@ -3620,7 +4066,11 @@ Meetings.prototype.closeMeetingPreviewView = function() {
 };
 
 /**
- * loadPreviewDevices — Liste les caméras et micros disponibles (enumerateDevices) pour les menus de l'aperçu.
+ * loadPreviewDevices() - Remplit les menus camera/micro de l'apercu depuis enumerateDevices.
+ * Attend meetingMediaAdapter.getDevices(). Si plus d'une camera (resp. micro), affiche
+ * #camera-selector-container (resp. #mic-selector-container) et ajoute une <option> par
+ * peripherique dans #camera-select (resp. #mic-select), valeur = deviceId, texte = label
+ * du peripherique ou un libelle par defaut. En cas d'erreur : console.error uniquement.
  */
 Meetings.prototype.loadPreviewDevices = async function() {
   try {
@@ -3636,7 +4086,7 @@ Meetings.prototype.loadPreviewDevices = async function() {
       devices.cameras.forEach(device => {
         const option = document.createElement("option");
         option.value = device.deviceId;
-        option.textContent = device.label || `Caméra ${device.deviceId.slice(0, 8)}`;
+        option.textContent = device.label || `Cam\u00E9ra ${device.deviceId.slice(0, 8)}`;
         cameraSelect.appendChild(option);
       });
     }
@@ -3651,24 +4101,30 @@ Meetings.prototype.loadPreviewDevices = async function() {
       });
     }
   } catch (error) {
-    console.error("Erreur chargement périphériques:", error);
+    console.error("Erreur chargement p\u00E9riph\u00E9riques:", error);
   }
 };
 
 /**
- * startPreview — Démarre le flux caméra/micro de l'aperçu (getUserMedia) et l'affiche dans la vignette.
+ * startPreview() - Ouvre le flux camera/micro de l'apercu et l'affiche dans la vignette.
+ * Stoppe le flux precedent, demande sous Cordova les permissions natives camera (si
+ * this.previewCamEnabled) et micro, puis recupere le flux via meetingMediaAdapter.preparePreview()
+ * dans this.previewStream. Si video et pistes video presentes : source de #preview-video, avatar
+ * masque, classe "audio-only" retiree de #preview-video-container ; sinon video masquee, avatar
+ * affiche, "audio-only" ajoutee. En cas d'echec (camera occupee, refus) : bascule audio-only,
+ * this.previewCamEnabled = false et toast "Camera indisponible - mode audio".
  */
 Meetings.prototype.startPreview = async function() {
   try {
     this.stopPreview();
 
-    // Sur Android, obtenir les autorisations natives avant l'appel WebRTC évite
-    // que la WebView rejette la caméra alors que l'appareil l'a déjà autorisée.
+    // Sur Android, obtenir les autorisations natives avant l'appel WebRTC \u00E9vite
+    // que la WebView rejette la cam\u00E9ra alors que l'appareil l'a d\u00E9j\u00E0 autoris\u00E9e.
     if (window.cordova && cordova.plugins && cordova.plugins.permissions) {
       const cameraGranted = !this.previewCamEnabled || await this.requestCameraPermission();
       const microphoneGranted = await this.requestMicrophonePermission();
       if (!cameraGranted || !microphoneGranted) {
-        throw new Error("Autorisation caméra ou microphone refusée");
+        throw new Error("Autorisation cam\u00E9ra ou microphone refus\u00E9e");
       }
     }
 
@@ -3691,8 +4147,8 @@ Meetings.prototype.startPreview = async function() {
       container.classList.add("audio-only");
     }
   } catch (error) {
-    console.error("Erreur démarrage prévisualisation:", error);
-    // Caméra déjà utilisée ailleurs : bascule audio-only sans planter
+    console.error("Erreur d\u00E9marrage pr\u00E9visualisation:", error);
+    // Cam\u00E9ra d\u00E9j\u00E0 utilis\u00E9e ailleurs : bascule audio-only sans planter
     const videoElement = document.getElementById("preview-video");
     const avatarElement = document.getElementById("preview-avatar");
     const container = document.getElementById("preview-video-container");
@@ -3700,12 +4156,14 @@ Meetings.prototype.startPreview = async function() {
     if (avatarElement) avatarElement.style.display = "flex";
     if (container) container.classList.add("audio-only");
     this.previewCamEnabled = false;
-    this.showCallToast("Caméra indisponible — mode audio");
+    this.showCallToast("Cam\u00E9ra indisponible \u2014 mode audio");
   }
 };
 
 /**
- * stopPreview — Stoppe le flux de l'aperçu (pistes arrêtées, vignette vidée).
+ * stopPreview() - Coupe definitivement le flux de l'apercu.
+ * Stoppe chaque piste (track.stop()) de this.previewStream puis met cette propriete a null,
+ * et appelle meetingMediaAdapter.stopPreview(). Ne fait rien si aucun flux n'existe.
  */
 Meetings.prototype.stopPreview = function() {
   if (this.previewStream) {
@@ -3716,8 +4174,11 @@ Meetings.prototype.stopPreview = function() {
 };
 
 /**
- * togglePreviewMic — Bouton micro de l'aperçu.
- * active/coupe le micro AVANT d'entrer.
+ * togglePreviewMic() - Inverse l'etat du micro de l'apercu avant d'entrer dans la reunion.
+ * Bascule this.previewMicEnabled et met a jour #preview-mic-btn (classes active/inactive,
+ * icone fa-microphone ou fa-microphone-slash). Passe track.enabled sur les pistes audio de
+ * this.previewStream ou meetingMediaAdapter.preparedMedia. Si reactivation alors qu'aucune
+ * piste audio n'existe, relance startPreview() pour rouvrir un flux.
  */
 Meetings.prototype.togglePreviewMic = function() {
   this.previewMicEnabled = !this.previewMicEnabled;
@@ -3740,8 +4201,12 @@ Meetings.prototype.togglePreviewMic = function() {
 };
 
 /**
- * togglePreviewCam — Bouton caméra de l'aperçu.
- * allume/éteint la caméra AVANT d'entrer.
+ * togglePreviewCam() - Inverse l'etat de la camera de l'apercu avant d'entrer dans la reunion.
+ * Bascule this.previewCamEnabled et met a jour #preview-cam-btn (classes active/inactive,
+ * icone fa-video ou fa-video-slash). Passe track.enabled sur les pistes video de this.previewStream
+ * ou meetingMediaAdapter.preparedMedia, puis bascule l'affichage #preview-video / #preview-avatar
+ * et la classe "audio-only" sur #preview-video-container. Si reactivation sans piste video
+ * disponible, relance startPreview().
  */
 Meetings.prototype.togglePreviewCam = function() {
   this.previewCamEnabled = !this.previewCamEnabled;
@@ -3770,7 +4235,9 @@ Meetings.prototype.togglePreviewCam = function() {
 };
 
 /**
- * selectCamera — Change la caméra utilisée pour l'aperçu (redémarre le flux avec le nouvel deviceId).
+ * selectCamera(deviceId) - Change la camera utilisee pour l'apercu.
+ * Transmet le deviceId a meetingMediaAdapter.selectCamera() puis relance startPreview(),
+ * qui stoppe l'ancien flux et en rouvre un nouveau avec la camera choisie.
  */
 Meetings.prototype.selectCamera = function(deviceId) {
   meetingMediaAdapter.selectCamera(deviceId);
@@ -3778,7 +4245,9 @@ Meetings.prototype.selectCamera = function(deviceId) {
 };
 
 /**
- * selectMicrophone — Change le micro utilisé pour l'aperçu.
+ * selectMicrophone(deviceId) - Change le micro utilise pour l'apercu.
+ * Transmet le deviceId a meetingMediaAdapter.selectMicrophone() puis relance startPreview(),
+ * qui stoppe l'ancien flux et en rouvre un nouveau avec le micro choisi.
  */
 Meetings.prototype.selectMicrophone = function(deviceId) {
   meetingMediaAdapter.selectMicrophone(deviceId);
@@ -3786,8 +4255,12 @@ Meetings.prototype.selectMicrophone = function(deviceId) {
 };
 
 /**
- * confirmJoinMeetingFromPreview — Depuis l'aperçu.
- * confirme l'entrée en gardant les choix micro/caméra (pour application au flux réel).
+ * confirmJoinMeetingFromPreview(code) - Depuis l'apercu, lance la connexion a la reunion.
+ * Desactive #join-meeting-btn (texte "Connexion..."), construit this.pendingMeetingMediaPreferences
+ * = { microphoneEnabled: this.previewMicEnabled, cameraEnabled: meetingIsVideo && this.previewCamEnabled }
+ * ou meetingIsVideo vient de this.previewMeetingIsVideo, meetingService.currentMeeting?.isVideo ou
+ * this.previewCamEnabled. Appelle ensuite this.joinMeeting(code) puis closeMeetingPreviewView().
+ * En cas d'erreur : toast "Erreur lors de la connexion", bouton reactive et startPreview() relance.
  */
 Meetings.prototype.confirmJoinMeetingFromPreview = async function(code) {
   const btn = document.getElementById("join-meeting-btn");
@@ -3800,21 +4273,23 @@ Meetings.prototype.confirmJoinMeetingFromPreview = async function(code) {
       microphoneEnabled: this.previewMicEnabled,
       cameraEnabled: meetingIsVideo && this.previewCamEnabled,
     };
-    // Rejoindre la réunion
+    // Rejoindre la r\u00E9union
     this.joinMeeting(code);
     this.closeMeetingPreviewView();
   } catch (error) {
-    console.error("Erreur rejoindre réunion:", error);
+    console.error("Erreur rejoindre r\u00E9union:", error);
     this.showCallToast("Erreur lors de la connexion");
     btn.disabled = false;
-    btn.textContent = "Rejoindre la réunion";
+    btn.textContent = "Rejoindre la r\u00E9union";
     this.startPreview();
   }
 };
 
 /**
- * confirmJoinMeeting — Confirme l'entrée dans la réunion.
- * passe de l'aperçu au joinMeeting réel.
+ * confirmJoinMeeting() - Valide le code saisi dans l'ecran de rejoindre et ouvre l'apercu.
+ * Lit #meeting-code-input et normalise via normalizeMeetingCode() ; si le code est vide,
+ * toast "Veuillez entrer un code" et sortie. Sinon ferme l'ecran de join (closeMeetingJoinView)
+ * et ouvre la previsualisation avec showMeetingPreviewView(code).
  */
 Meetings.prototype.confirmJoinMeeting = function() {
   const rawCode = document.getElementById("meeting-code-input").value;
@@ -3828,8 +4303,19 @@ Meetings.prototype.confirmJoinMeeting = function() {
 };
 
 /**
- * showMeetingWaitingView — Affiche la SALLE D'ATTENTE.
- * compte à rebours avant ouverture, liste des participants en attente (vidéo entre eux), contrôles musique, boutons micro/caméra.
+ * showMeetingWaitingView(data) - Affiche la salle d'attente (#meeting-waiting-view) avec compte a rebours et musique d'attente.
+ * Stocke this.meetingPendingCode, this.meetingPendingMeetingId, this.waitingMusicStoppedForMeeting ;
+ * isCreator = (data.createdBy === this.myId). Si la vue existe deja : rajoute la classe "active",
+ * relance _updateMeetingCountdown(data) et _updateWaitingRoomStatus() puis retour. Sinon insere le
+ * HTML (titre, code copiable, compte a rebours #meeting-countdown, grille des participants en
+ * attente #meeting-waiting-grid si !isCreator && data.waitingRoomId, boutons #waiting-mic-btn /
+ * #waiting-cam-btn, section musique d'attente avec volume et playlist pour l'hote, bouton Demarrer
+ * pour l'hote), lie les clics (startMeeting, copyMeetingText, selectWaitingMusic,
+ * toggleWaitingMusicLocally, unlockWaitingMusic, stopWaitingMusicForEveryone/Locally,
+ * setWaitingMusicVolume), reconduit les preferences de l'apercu via
+ * _applyPendingMeetingMediaPreferences(), appelle _updateWaitingRoomStatus,
+ * updateMeetingParticipantCount, renderWaitingMusicPlaylist, joue la musique localement si l'hote
+ * a des morceaux, puis arme le compte a rebours via _updateMeetingCountdown(data).
  */
 Meetings.prototype.showMeetingWaitingView = function(data) {
   this.meetingPendingCode = data.code;
@@ -3837,12 +4323,12 @@ Meetings.prototype.showMeetingWaitingView = function(data) {
   this.waitingMusicStoppedForMeeting = false;
   const isCreator = data.createdBy === this.myId;
   const escape = window.escapeHtml;
-  const meetingTitle = data.title || "Réunion";
+  const meetingTitle = data.title || "R\u00E9union";
   const meetingCode = data.code ? this.normalizeMeetingCode(data.code) : "";
   const scheduledAt = data.startsAt || data.opensAt || data.scheduledAt;
   const scheduledStr = scheduledAt
     ? new Date(scheduledAt).toLocaleString("fr-FR", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })
-    : "Heure de démarrage prévue";
+    : "Heure de d\u00E9marrage pr\u00E9vue";
 
   if (this.meetingWaitingView) {
     this.meetingWaitingView.classList.add("active");
@@ -3861,9 +4347,9 @@ Meetings.prototype.showMeetingWaitingView = function(data) {
           <div class="contact-info">
             <div class="contact-name">${isCreator ? "Vous &ecirc;tes l&rsquo;h&ocirc;te" : "Salle d'attente"}</div>
           </div>
-          <span class="waiting-room-conn" id="waiting-room-conn" title="État de la connexion au serveur">
+          <span class="waiting-room-conn" id="waiting-room-conn" title="\u00C9tat de la connexion au serveur">
             <span class="conn-dot"></span>
-            <span id="waiting-room-conn-text">Connexion…</span>
+            <span id="waiting-room-conn-text">Connexion\u2026</span>
           </span>
         </div>
 
@@ -3874,7 +4360,7 @@ Meetings.prototype.showMeetingWaitingView = function(data) {
             <div class="waiting-room-code-chip">
               <i class="fa-solid fa-hashtag"></i>
               <span id="waiting-room-code">${escape(meetingCode)}</span>
-              <button type="button" class="waiting-room-code-copy" id="waiting-room-code-copy" aria-label="Copier le code de la réunion">
+              <button type="button" class="waiting-room-code-copy" id="waiting-room-code-copy" aria-label="Copier le code de la r\u00E9union">
                 <i class="fa-regular fa-copy"></i>
               </button>
             </div>
@@ -3890,15 +4376,15 @@ Meetings.prototype.showMeetingWaitingView = function(data) {
                 <h2>Les participants</h2>
                 <p>Vid&eacute;o et audio actifs entre vous en attendant l&rsquo;h&ocirc;te.</p>
               </div>
-              <span class="waiting-room-live"><i class="fa-solid fa-circle"></i> EN ATTENTE · <span id="waiting-participant-count">1</span></span>
+              <span class="waiting-room-live"><i class="fa-solid fa-circle"></i> EN ATTENTE \u00B7 <span id="waiting-participant-count">1</span></span>
             </div>
             <div id="meeting-waiting-grid" class="video-grid waiting-room-grid"></div>
             <div class="waiting-room-self-controls">
               <button class="waiting-room-self-btn active" id="waiting-mic-btn" type="button" aria-label="Activer ou couper mon micro">
                 <i class="fa-solid fa-microphone"></i><span>Micro</span>
               </button>
-              <button class="waiting-room-self-btn active" id="waiting-cam-btn" type="button" aria-label="Activer ou couper ma caméra">
-                <i class="fa-solid fa-video"></i><span>Caméra</span>
+              <button class="waiting-room-self-btn active" id="waiting-cam-btn" type="button" aria-label="Activer ou couper ma cam\u00E9ra">
+                <i class="fa-solid fa-video"></i><span>Cam\u00E9ra</span>
               </button>
             </div>
           </section>` : ""}
@@ -3911,7 +4397,7 @@ Meetings.prototype.showMeetingWaitingView = function(data) {
                 <strong>Musique d'attente</strong>
                 <span class="waiting-music-track-pos" id="waiting-music-track-pos"></span>
               </div>
-              <span class="waiting-music-title" id="meeting-waiting-music-title">Aucune musique sélectionnée</span>
+              <span class="waiting-music-title" id="meeting-waiting-music-title">Aucune musique s\u00E9lectionn\u00E9e</span>
               <span class="waiting-music-status" id="waiting-music-status"></span>
               <div class="waiting-music-progress">
                 <span class="waiting-music-time" id="waiting-music-current-time">0:00</span>
@@ -3922,12 +4408,12 @@ Meetings.prototype.showMeetingWaitingView = function(data) {
                 <button id="waiting-music-unlock" type="button" class="waiting-music-unlock" style="display:none">
                   <i class="fa-solid fa-play"></i> Activer la musique
                 </button>
-                <button id="meeting-waiting-music-toggle" type="button" class="waiting-music-toggle" disabled>Écouter la musique</button>
+                <button id="meeting-waiting-music-toggle" type="button" class="waiting-music-toggle" disabled>\u00C9couter la musique</button>
                 ${isCreator ? `
-                  <button id="meeting-waiting-music-stop-local" type="button" class="waiting-music-stop-all" disabled title="Arrête la musique uniquement sur VOTRE écran — les participants continuent de l'entendre">
+                  <button id="meeting-waiting-music-stop-local" type="button" class="waiting-music-stop-all" disabled title="Arr\u00EAte la musique uniquement sur VOTRE \u00E9cran \u2014 les participants continuent de l'entendre">
                     <i class="fa-solid fa-stop"></i> Stop (chez moi)
                   </button>
-                  <button id="meeting-waiting-music-stop-all" type="button" class="waiting-music-stop-all" disabled><i class="fa-solid fa-stop"></i> Arrêter chez tout le monde</button>` : ""}
+                  <button id="meeting-waiting-music-stop-all" type="button" class="waiting-music-stop-all" disabled><i class="fa-solid fa-stop"></i> Arr\u00EAter chez tout le monde</button>` : ""}
               </div>
               <div class="waiting-music-volume-row" id="waiting-music-volume-row" style="display:none">
                 <i class="fa-solid fa-volume-low"></i>
@@ -3967,13 +4453,13 @@ Meetings.prototype.showMeetingWaitingView = function(data) {
   if (musicUnlock) musicUnlock.addEventListener("click", () => this.unlockWaitingMusic());
   const stopAll = this.meetingWaitingView.querySelector("#meeting-waiting-music-stop-all");
   if (stopAll) stopAll.addEventListener("click", () => this.stopWaitingMusicForEveryone());
-  // Stop LOCAL de l'hôte : coupe la musique chez lui uniquement —
+  // Stop LOCAL de l'h\u00F4te : coupe la musique chez lui uniquement \u2014
   // les participants en salle d'attente continuent de l'entendre.
   const stopLocal = this.meetingWaitingView.querySelector("#meeting-waiting-music-stop-local");
   if (stopLocal) {
     stopLocal.addEventListener("click", () => {
       this.stopWaitingMusicLocally();
-      this.showCallToast("⏹ Musique arrêtée chez vous — les participants l'entendent toujours");
+      this.showCallToast("\u23F9 Musique arr\u00EAt\u00E9e chez vous \u2014 les participants l'entendent toujours");
     });
   }
   const volume = this.meetingWaitingView.querySelector("#waiting-music-volume");
@@ -3985,7 +4471,7 @@ Meetings.prototype.showMeetingWaitingView = function(data) {
   const playlist = this.meetingWaitingView.querySelector("#waiting-music-playlist");
   if (playlist) this._bindWaitingMusicPlaylist(playlist);
 
-  // --- Contrôles micro/caméra de la salle d'attente (participants attendus) ---
+  // --- Contr\u00F4les micro/cam\u00E9ra de la salle d'attente (participants attendus) ---
   const micBtn = this.meetingWaitingView.querySelector("#waiting-mic-btn");
   if (micBtn) {
     micBtn.classList.toggle("active", !this.groupIsMuted);
@@ -3995,7 +4481,7 @@ Meetings.prototype.showMeetingWaitingView = function(data) {
       const muted = !!this.groupIsMuted;
       micBtn.classList.toggle("active", !muted);
       micBtn.innerHTML = muted
-        ? '<i class="fa-solid fa-microphone-slash"></i><span>Micro coupé</span>'
+        ? '<i class="fa-solid fa-microphone-slash"></i><span>Micro coup\u00E9</span>'
         : '<i class="fa-solid fa-microphone"></i><span>Micro</span>';
     });
   }
@@ -4008,19 +4494,19 @@ Meetings.prototype.showMeetingWaitingView = function(data) {
       const camOff = !!this.groupIsCamOff;
       camBtn.classList.toggle("active", !camOff);
       camBtn.innerHTML = camOff
-        ? '<i class="fa-solid fa-video-slash"></i><span>Caméra coupée</span>'
-        : '<i class="fa-solid fa-video"></i><span>Caméra</span>';
+        ? '<i class="fa-solid fa-video-slash"></i><span>Cam\u00E9ra coup\u00E9e</span>'
+        : '<i class="fa-solid fa-video"></i><span>Cam\u00E9ra</span>';
       this.renderGroupGrid();
     });
   }
 
-  // Reconduire les préférences choisies dans la prévisualisation (attendre sans
-  // violer les autorisations : micro/caméra restent dans l'état choisi).
+  // Reconduire les pr\u00E9f\u00E9rences choisies dans la pr\u00E9visualisation (attendre sans
+  // violer les autorisations : micro/cam\u00E9ra restent dans l'\u00E9tat choisi).
   this._applyPendingMeetingMediaPreferences();
   if (!this.groupLocalStream && !isCreator) {
     const note = this.meetingWaitingView.querySelector("#waiting-room-media-note");
     if (note) {
-      note.textContent = "Caméra/micro indisponibles — vous pouvez attendre ici sans vos périphériques.";
+      note.textContent = "Cam\u00E9ra/micro indisponibles \u2014 vous pouvez attendre ici sans vos p\u00E9riph\u00E9riques.";
       note.classList.add("visible");
     }
   }
@@ -4037,7 +4523,10 @@ Meetings.prototype.showMeetingWaitingView = function(data) {
 
 // Indicateur de connexion dans la salle d'attente
 /**
- * _updateWaitingRoomStatus — Met à jour le texte de statut affiché en salle d'attente (ex: « EN ATTENTE · 4 »).
+ * _updateWaitingRoomStatus() - Rafraichit l'indicateur de connexion affiche en salle d'attente.
+ * Sort si #waiting-room-conn-text n'existe pas. Calcule connected via this.wsReadyState ===
+ * WebSocket.OPEN ou this.ws.readyState === WebSocket.OPEN, applique la classe "connected" sur
+ * #waiting-room-conn et ecrit "Connecte" ou "Reconnexion..." dans le texte.
  */
 Meetings.prototype._updateWaitingRoomStatus = function() {
   const dot = document.querySelector("#waiting-room-conn");
@@ -4045,12 +4534,14 @@ Meetings.prototype._updateWaitingRoomStatus = function() {
   if (!text) return;
   const connected = this.wsReadyState === WebSocket.OPEN || (this.ws && this.ws.readyState === WebSocket.OPEN);
   if (dot) dot.classList.toggle("connected", connected);
-  text.textContent = connected ? "Connecté" : "Reconnexion…";
+  text.textContent = connected ? "Connect\u00E9" : "Reconnexion\u2026";
 };
 
 // Compteur de participants de la salle d'attente (lorsque la liste est visible)
 /**
- * _updateWaitingRoomParticipantCount — Met à jour le compteur de participants présents en salle d'attente.
+ * _updateWaitingRoomParticipantCount() - Met a jour le compteur de participants en salle d'attente.
+ * Sort si #waiting-participant-count n'existe pas. Compte les entrees de this.groupRoster dont
+ * state vaut "JOINED" et ecrit ce nombre (minimum 1) dans l'element.
  */
 Meetings.prototype._updateWaitingRoomParticipantCount = function() {
   const el = document.getElementById("waiting-participant-count");
@@ -4060,7 +4551,15 @@ Meetings.prototype._updateWaitingRoomParticipantCount = function() {
 };
 
 /**
- * _updateMeetingCountdown — Met à jour le compte à rebours avant l'ouverture de la réunion (tick chaque seconde, calcule avec clockOffset serveur).
+ * _updateMeetingCountdown(data) - Arme le compte a rebours jusqu'a l'heure d'ouverture de la reunion (tick chaque seconde).
+ * Clear l'ancien this.meetingTimer, lit startsAt = data.startsAt || data.opensAt ||
+ * data.scheduledAt, puis arme setInterval(update, 1000) dans this.meetingTimer. Chaque tick :
+ * rafraichit statut de connexion et compteur de participants, calcule le restant avec
+ * Date.now() + this.clockOffset (heure serveur) et ecrit HH:MM:SS dans #meeting-countdown.
+ * Quand le restant atteint 0 : clearInterval(this.meetingTimer) et this.meetingTimer = null ;
+ * si this.meetingApprovalPending, aucune action (pas d'auto-join pendant une demande
+ * d'approbation), sinon si this.meetingPendingCode est defini, il est remis a null et
+ * this.joinMeeting(code) est lance (auto-join a l'heure prevue).
  */
 Meetings.prototype._updateMeetingCountdown = function(data) {
   if (this.meetingTimer) {
@@ -4070,7 +4569,7 @@ Meetings.prototype._updateMeetingCountdown = function(data) {
   const startsAt = data.startsAt || data.opensAt || data.scheduledAt;
 
   const update = () => {
-    // Indicateurs temps réel de la salle d'attente
+    // Indicateurs temps r\u00E9el de la salle d'attente
     this._updateWaitingRoomStatus();
     this._updateWaitingRoomParticipantCount();
 
@@ -4085,12 +4584,24 @@ Meetings.prototype._updateMeetingCountdown = function(data) {
 
       // Pas d'auto-join pendant qu'une demande d'approbation est en cours
       if (this.meetingApprovalPending) {
-        console.log("📅 [MEETING] Heure atteinte mais approbation en attente — pas d'auto-join");
+        console.log("\uD83D\uDCC5 [MEETING] Heure atteinte mais approbation en attente \u2014 pas d'auto-join");
+        return;
+      }
+
+      // Reunion instantanee : ne JAMAIS auto-rejoindre a 0. scheduledAt vaut
+      // creation + 3 s : sans ce garde-fou, le premier invite approuve ouvrait
+      // la salle live tout seul, avant que l'hote n'ait demarre. Le serveur
+      // admettra l'invite quand l'hote entrera (handoffWaitingUsers) ou
+      // forcera le demarrage (meeting-host-started -> handleMeetingHostStarted).
+      if (this.meetingIsInstant || this.meetingWaitForHost) {
+        console.log("\uD83D\uDCC5 [MEETING] Attente du demarrage de l'hote (pas d'auto-join)");
+        const countdownInstant = document.getElementById("meeting-countdown");
+        if (countdownInstant) countdownInstant.textContent = "--:--:--";
         return;
       }
 
       if (this.meetingPendingCode) {
-        console.log("📅 [MEETING] Heure de démarrage atteinte, auto-join...");
+        console.log("\uD83D\uDCC5 [MEETING] Heure de d\u00E9marrage atteinte, auto-join...");
         const autoCode = this.meetingPendingCode;
         this.meetingPendingCode = null;
         this.joinMeeting(autoCode);
@@ -4114,16 +4625,24 @@ Meetings.prototype._updateMeetingCountdown = function(data) {
 };
 
 /**
- * closeMeetingWaitingView — Ferme la salle d'attente.
- * purge la musique d'attente, arrête le flux si besoin, retire le DOM.
+ * closeMeetingWaitingView() - Quitte la salle d'attente : libere la musique, le timer, le flux et signale le depart.
+ * Stoppe la musique locale (stopWaitingMusicLocally, _destroyWaitingMusicNode) ; pour un invite
+ * (!this.isMeetingHost) vide waitingMusicTracks / waitingMusicTrackIndex / waitingMusicLastSyncAt ;
+ * reinitialise waitingMusicLocallyEnabled / LocallyPaused / Blocked. Retire this.meetingApprovalView
+ * si presente, clear this.meetingTimer, puis retire la vue #meeting-waiting-view du DOM apres
+ * 300 ms (reference capturee pour ne pas detruire une vue recreee entre-temps). Si
+ * this.meetingWaitingRoomId : envoie les signaux WebSocket "meeting-waiting-leave" (avec
+ * meetingPendingMeetingId) et "group-leave", reinitialise meetingWaitingRoomId / groupIsMeeting /
+ * groupRoomId / groupRoster, ferme tous les peers de groupe (closeAllGroupPeers) et stoppe chaque
+ * piste de this.groupLocalStream.
  */
 Meetings.prototype.closeMeetingWaitingView = function() {
   this.stopWaitingMusicLocally();
-  // Libérer complètement les ressources audio : aucun son ne doit persister
-  // en arrière-plan ou se relancer lors d'une prochaine réunion.
+  // Lib\u00E9rer compl\u00E8tement les ressources audio : aucun son ne doit persister
+  // en arri\u00E8re-plan ou se relancer lors d'une prochaine r\u00E9union.
   this._destroyWaitingMusicNode();
   if (!this.isMeetingHost) {
-    // Les invités repartent de zéro : la prochaine playlist viendra du serveur
+    // Les invit\u00E9s repartent de z\u00E9ro : la prochaine playlist viendra du serveur
     this.waitingMusicTracks = [];
     this.waitingMusicTrackIndex = 0;
     this.waitingMusicLastSyncAt = null;
@@ -4133,7 +4652,7 @@ Meetings.prototype.closeMeetingWaitingView = function() {
   this.waitingMusicBlocked = false;
 
   if (this.meetingApprovalView) {
-    // Écran "En attente d'approbation" également présent
+    // \u00C9cran "En attente d'approbation" \u00E9galement pr\u00E9sent
     this.meetingApprovalView.remove();
     this.meetingApprovalView = null;
   }
@@ -4148,8 +4667,8 @@ Meetings.prototype.closeMeetingWaitingView = function() {
     const viewRef = this.meetingWaitingView;
     this.meetingWaitingView = null;
     setTimeout(() => {
-      // Nettoyage de l'élément précis capturé (pas de la propriété actuelle) :
-      // évite qu'un timer de 300 ms supprime une vue recréée entre-temps.
+      // Nettoyage de l'\u00E9l\u00E9ment pr\u00E9cis captur\u00E9 (pas de la propri\u00E9t\u00E9 actuelle) :
+      // \u00E9vite qu'un timer de 300 ms supprime une vue recr\u00E9\u00E9e entre-temps.
       if (viewRef && viewRef.isConnected) viewRef.remove();
     }, 300);
   }
@@ -4169,7 +4688,11 @@ Meetings.prototype.closeMeetingWaitingView = function() {
 };
 
 /**
- * extractMeetingCodeFromURL — Extrait un code de réunion d'une URL ou d'un deep link (callapp://join/CODE ou https://.../join/CODE).
+ * extractMeetingCodeFromURL() - Extrait un code de reunion de l'URL de lancement ou du deep link.
+ * Utilise cordova.plugins.launcher.getLaunchUrl() si disponible, sinon window.location.href.
+ * Cherche d'abord /join/CODE dans le chemin (9 a 11 caracteres A-Z0-9-), sinon le parametre ?code ;
+ * supprime les caracteres autres que A-Z0-9-, reformate un code de 9 caracteres sans tiret en
+ * XXX-XXX-XXX. Retourne le code en majuscules, ou null si rien trouve ou URL invalide (try/catch).
  */
 Meetings.prototype.extractMeetingCodeFromURL = function() {
   try {
@@ -4205,20 +4728,23 @@ Meetings.prototype.extractMeetingCodeFromURL = function() {
     }
 
     if (code) {
-      console.log("📅 [MEETING] Code extrait de l'URL:", code);
+      console.log("\uD83D\uDCC5 [MEETING] Code extrait de l'URL:", code);
       return code;
     }
 
     return null;
   } catch (e) {
-    console.error("❌ Erreur extraction code URL:", e);
+    console.error("\u274C Erreur extraction code URL:", e);
     return null;
   }
 };
 
 /**
- * handleDeepLink — Traite un deep link reçu (lancement par lien d'invitation).
- * extrait le code et ouvre le bon écran (rejoindre / aperçu).
+ * handleDeepLink() - Ouvre l'ecran de rejoindre a partir d'un lien d'invitation recu au lancement.
+ * Extrait le code via extractMeetingCodeFromURL() ; si un code existe, attend 500 ms puis verifie
+ * que le WebSocket est ouvert (this.ws.readyState === WebSocket.OPEN) et this.myId defini avant
+ * d'appeler showMeetingJoinView(code). Sinon retente toutes les 1 s (compteur this.deepLinkRetries,
+ * maximum 10 essais) puis abandonne avec un warning en console.
  */
 Meetings.prototype.handleDeepLink = function() {
   const code = this.extractMeetingCodeFromURL();
@@ -4232,7 +4758,7 @@ Meetings.prototype.handleDeepLink = function() {
         if (this.deepLinkRetries < 10) {
           setTimeout(checkAndJoin, 1000);
         } else {
-          console.warn("⚠️ [MEETING] Impossible de rejoindre automatiquement: connexion non établie");
+          console.warn("\u26A0\uFE0F [MEETING] Impossible de rejoindre automatiquement: connexion non \u00E9tablie");
         }
       }
     };
@@ -4241,8 +4767,8 @@ Meetings.prototype.handleDeepLink = function() {
   }
 };
 
-// ===== INITIALISATION DES PROPRIÉTÉS =====
-// Initialiser les propriétés pour les réunions sur l'instance existante
+// ===== INITIALISATION DES PROPRI\u00C9T\u00C9S =====
+// Initialiser les propri\u00E9t\u00E9s pour les r\u00E9unions sur l'instance existante
 if (window.callManager) {
   window.callManager.meetingCreateView = null;
   window.callManager.meetingJoinView = null;
@@ -4287,7 +4813,7 @@ window.closePendingRequestDialog = function() { window.callManager.closePendingR
 window.approveMeetingRequest = function(meetingId, userId) { window.callManager.approveMeetingRequest(meetingId, userId); };
 window.rejectMeetingRequest = function(meetingId, userId) { window.callManager.rejectMeetingRequest(meetingId, userId); };
 // Bouton "quitter" : quitte directement (style WhatsApp). La confirmation
-// détaillée reste disponible via leaveMeetingWithConfirm pour le Web.
+// d\u00E9taill\u00E9e reste disponible via leaveMeetingWithConfirm pour le Web.
 window.leaveMeeting = function() { window.callManager.leaveMeeting ? window.callManager.leaveMeeting() : window.callManager.leaveMeetingWithConfirm(); };
 window.endMeetingForEveryone = function() { window.callManager.endMeetingForEveryone(); };
 window.toggleMeetingMic = function() { window.callManager.toggleMeetingMic(); };
@@ -4303,7 +4829,7 @@ window.showMeetingListView = function() { window.callManager.listMeetings(); };
 window.closeMeetingListView = function() { window.callManager.closeMeetingListView(); };
 window.createMeetingFromList = function() { window.callManager.createMeetingFromList(); };
 window.startMeetingFromList = function(code) { window.callManager.startMeetingFromList(code); };
-// Exports pour l'écran de prévisualisation
+// Exports pour l'\u00E9cran de pr\u00E9visualisation
 window.closeMeetingPreviewView = function() { window.callManager.closeMeetingPreviewView(); };
 window.togglePreviewMic = function() { window.callManager.togglePreviewMic(); };
 window.togglePreviewCam = function() { window.callManager.togglePreviewCam(); };
@@ -4313,7 +4839,7 @@ window.confirmJoinMeetingFromPreview = function(code) { window.callManager.confi
 window.startInstantMeeting = function() { window.callManager.startInstantMeeting(); };
 window.openMeetingDetails = function(meetingId) { window.callManager.openMeetingDetails(meetingId); };
 
-// ===== HANDLE DEEP LINK AU DÉMARRAGE =====
+// ===== HANDLE DEEP LINK AU D\u00C9MARRAGE =====
 if (document.readyState === 'complete') {
   window.callManager.handleDeepLink();
 } else {
@@ -4324,39 +4850,39 @@ if (document.readyState === 'complete') {
 
 
 // ============================================================================
-// MODULE MEETINGS : services internes, médias, participants et chat.
-// Les instances globales ci-dessous gardent les points d'entrée utilisés par
+// MODULE MEETINGS : services internes, m\u00E9dias, participants et chat.
+// Les instances globales ci-dessous gardent les points d'entr\u00E9e utilis\u00E9s par
 // CallManager et les boutons HTML existants.
 // ============================================================================
 
 
 // Une classe unique regroupe les composants internes du meeting.
 
-  // --- SERVICE ET ÉTAT DES RÉUNIONS ---
+  // --- SERVICE ET \u00C9TAT DES R\u00C9UNIONS ---
 
 /**
  * ============================================
- *  MEETING SERVICE - SERVICE ISOLÉ POUR LES RÉUNIONS
+ *  MEETING SERVICE - SERVICE ISOL\u00C9 POUR LES R\u00C9UNIONS
  * ============================================
  *
- * Ce service gère toute la logique métier des réunions planifiées,
- * indépendamment du système d'appel classique (CallManager).
+ * Ce service g\u00E8re toute la logique m\u00E9tier des r\u00E9unions planifi\u00E9es,
+ * ind\u00E9pendamment du syst\u00E8me d'appel classique (CallManager).
  *
- * RESPONSABILITÉS:
- * - Gestion de l'état des réunions
+ * RESPONSABILIT\u00C9S:
+ * - Gestion de l'\u00E9tat des r\u00E9unions
  * - Interface avec Firebase Firestore
  * - Gestion des participants
- * - Chat de réunion
+ * - Chat de r\u00E9union
  * - Permissions
- * - Notifications de réunion
+ * - Notifications de r\u00E9union
  *
  * PRINCIPE: Ne pas modifier CallManager, utiliser MeetingMediaAdapter
- * pour l'intégration avec le système d'appel de groupe existant.
+ * pour l'int\u00E9gration avec le syst\u00E8me d'appel de groupe existant.
  */
 
 Meetings.MeetingService = class MeetingService {
   constructor() {
-    // État local du service
+    // \u00C9tat local du service
     this.currentMeeting = null;
     this.meetingParticipants = new Map();
     this.meetingChatMessages = [];
@@ -4365,7 +4891,7 @@ Meetings.MeetingService = class MeetingService {
   }
 
   /**
-   * Abonnement aux changements d'état
+   * Abonnement aux changements d'\u00E9tat
    */
   subscribe(event, callback) {
     if (!this.subscribers.has(event)) {
@@ -4391,41 +4917,41 @@ Meetings.MeetingService = class MeetingService {
   }
 
   /**
-   * Charger une réunion par code
+   * Charger une r\u00E9union par code
    */
   async loadMeetingByCode(code) {
     try {
       const response = await fetch(`${CallManager.HTTP_SERVER_URL}/api/meeting/by-code/${code}`);
-      if (!response.ok) throw new Error('Réunion introuvable');
+      if (!response.ok) throw new Error('R\u00E9union introuvable');
       const meeting = await response.json();
       this.currentMeeting = meeting;
       this.emit('meeting-loaded', meeting);
       return meeting;
     } catch (error) {
-      console.error('❌ [MeetingService] Erreur chargement réunion:', error);
+      console.error('\u274C [MeetingService] Erreur chargement r\u00E9union:', error);
       throw error;
     }
   }
 
   /**
-   * Charger une réunion par ID
+   * Charger une r\u00E9union par ID
    */
   async loadMeetingById(meetingId) {
     try {
       const response = await fetch(`${CallManager.HTTP_SERVER_URL}/api/meeting/${meetingId}`);
-      if (!response.ok) throw new Error('Réunion introuvable');
+      if (!response.ok) throw new Error('R\u00E9union introuvable');
       const meeting = await response.json();
       this.currentMeeting = meeting;
       this.emit('meeting-loaded', meeting);
       return meeting;
     } catch (error) {
-      console.error('❌ [MeetingService] Erreur chargement réunion:', error);
+      console.error('\u274C [MeetingService] Erreur chargement r\u00E9union:', error);
       throw error;
     }
   }
 
   /**
-   * Modifier une réunion
+   * Modifier une r\u00E9union
    */
   async updateMeeting(meetingId, updates) {
     try {
@@ -4434,37 +4960,37 @@ Meetings.MeetingService = class MeetingService {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updates)
       });
-      if (!response.ok) throw new Error('Échec de la modification');
+      if (!response.ok) throw new Error('\u00C9chec de la modification');
       const updated = await response.json();
       this.currentMeeting = updated;
       this.emit('meeting-updated', updated);
       return updated;
     } catch (error) {
-      console.error('❌ [MeetingService] Erreur modification réunion:', error);
+      console.error('\u274C [MeetingService] Erreur modification r\u00E9union:', error);
       throw error;
     }
   }
 
   /**
-   * Charger les participants d'une réunion
+   * Charger les participants d'une r\u00E9union
    */
   async loadParticipants(meetingId) {
     try {
       const response = await fetch(`${CallManager.HTTP_SERVER_URL}/api/meeting/${meetingId}/participants`);
-      if (!response.ok) throw new Error('Échec du chargement des participants');
+      if (!response.ok) throw new Error('\u00C9chec du chargement des participants');
       const participants = await response.json();
       this.meetingParticipants.clear();
       participants.forEach(p => this.meetingParticipants.set(p.userId, p));
       this.emit('participants-loaded', participants);
       return participants;
     } catch (error) {
-      console.error('❌ [MeetingService] Erreur chargement participants:', error);
+      console.error('\u274C [MeetingService] Erreur chargement participants:', error);
       throw error;
     }
   }
 
   /**
-   * Ajouter un participant à la réunion
+   * Ajouter un participant \u00E0 la r\u00E9union
    */
   async addParticipant(meetingId, userId) {
     try {
@@ -4473,31 +4999,31 @@ Meetings.MeetingService = class MeetingService {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId })
       });
-      if (!response.ok) throw new Error('Échec de l\'ajout');
+      if (!response.ok) throw new Error('\u00C9chec de l\'ajout');
       const participant = await response.json();
       this.meetingParticipants.set(userId, participant);
       this.emit('participant-added', participant);
       return participant;
     } catch (error) {
-      console.error('❌ [MeetingService] Erreur ajout participant:', error);
+      console.error('\u274C [MeetingService] Erreur ajout participant:', error);
       throw error;
     }
   }
 
   /**
-   * Retirer un participant de la réunion
+   * Retirer un participant de la r\u00E9union
    */
   async removeParticipant(meetingId, userId) {
     try {
       const response = await fetch(`${CallManager.HTTP_SERVER_URL}/api/meeting/${meetingId}/participants/${userId}`, {
         method: 'DELETE'
       });
-      if (!response.ok) throw new Error('Échec du retrait');
+      if (!response.ok) throw new Error('\u00C9chec du retrait');
       this.meetingParticipants.delete(userId);
       this.emit('participant-removed', userId);
       return true;
     } catch (error) {
-      console.error('❌ [MeetingService] Erreur retrait participant:', error);
+      console.error('\u274C [MeetingService] Erreur retrait participant:', error);
       throw error;
     }
   }
@@ -4516,13 +5042,13 @@ Meetings.MeetingService = class MeetingService {
           timestamp: Date.now()
         })
       });
-      if (!response.ok) throw new Error('Échec de l\'envoi');
+      if (!response.ok) throw new Error('\u00C9chec de l\'envoi');
       const chatMessage = await response.json();
       this.meetingChatMessages.push(chatMessage);
       this.emit('chat-message-sent', chatMessage);
       return chatMessage;
     } catch (error) {
-      console.error('❌ [MeetingService] Erreur envoi message:', error);
+      console.error('\u274C [MeetingService] Erreur envoi message:', error);
       throw error;
     }
   }
@@ -4533,13 +5059,13 @@ Meetings.MeetingService = class MeetingService {
   async loadChatHistory(meetingId) {
     try {
       const response = await fetch(`${CallManager.HTTP_SERVER_URL}/api/meeting/${meetingId}/chat`);
-      if (!response.ok) throw new Error('Échec du chargement');
+      if (!response.ok) throw new Error('\u00C9chec du chargement');
       const messages = await response.json();
       this.meetingChatMessages = messages;
       this.emit('chat-history-loaded', messages);
       return messages;
     } catch (error) {
-      console.error('❌ [MeetingService] Erreur chargement chat:', error);
+      console.error('\u274C [MeetingService] Erreur chargement chat:', error);
       throw error;
     }
   }
@@ -4554,11 +5080,11 @@ Meetings.MeetingService = class MeetingService {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId: window.callManager?.myId })
       });
-      if (!response.ok) throw new Error('Échec');
+      if (!response.ok) throw new Error('\u00C9chec');
       this.emit('hand-raised', { userId: window.callManager?.myId });
       return true;
     } catch (error) {
-      console.error('❌ [MeetingService] Erreur lever main:', error);
+      console.error('\u274C [MeetingService] Erreur lever main:', error);
       throw error;
     }
   }
@@ -4573,17 +5099,17 @@ Meetings.MeetingService = class MeetingService {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId: window.callManager?.myId })
       });
-      if (!response.ok) throw new Error('Échec');
+      if (!response.ok) throw new Error('\u00C9chec');
       this.emit('hand-lowered', { userId: window.callManager?.myId });
       return true;
     } catch (error) {
-      console.error('❌ [MeetingService] Erreur baisser main:', error);
+      console.error('\u274C [MeetingService] Erreur baisser main:', error);
       throw error;
     }
   }
 
   /**
-   * Envoyer une réaction
+   * Envoyer une r\u00E9action
    */
   async sendReaction(meetingId, reaction) {
     try {
@@ -4596,11 +5122,11 @@ Meetings.MeetingService = class MeetingService {
           timestamp: Date.now()
         })
       });
-      if (!response.ok) throw new Error('Échec');
+      if (!response.ok) throw new Error('\u00C9chec');
       this.emit('reaction-sent', { userId: window.callManager?.myId, reaction });
       return true;
     } catch (error) {
-      console.error('❌ [MeetingService] Erreur réaction:', error);
+      console.error('\u274C [MeetingService] Erreur r\u00E9action:', error);
       throw error;
     }
   }
@@ -4611,18 +5137,18 @@ Meetings.MeetingService = class MeetingService {
   async getPermissions(meetingId, userId) {
     try {
       const response = await fetch(`${CallManager.HTTP_SERVER_URL}/api/meeting/${meetingId}/permissions/${userId}`);
-      if (!response.ok) throw new Error('Échec');
+      if (!response.ok) throw new Error('\u00C9chec');
       const permissions = await response.json();
       this.meetingPermissions.set(userId, permissions);
       return permissions;
     } catch (error) {
-      console.error('❌ [MeetingService] Erreur permissions:', error);
+      console.error('\u274C [MeetingService] Erreur permissions:', error);
       throw error;
     }
   }
 
   /**
-   * Mettre à jour les permissions d'un utilisateur
+   * Mettre \u00E0 jour les permissions d'un utilisateur
    */
   async updatePermissions(meetingId, userId, permissions) {
     try {
@@ -4631,19 +5157,19 @@ Meetings.MeetingService = class MeetingService {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(permissions)
       });
-      if (!response.ok) throw new Error('Échec');
+      if (!response.ok) throw new Error('\u00C9chec');
       const updated = await response.json();
       this.meetingPermissions.set(userId, updated);
       this.emit('permissions-updated', { userId, permissions: updated });
       return updated;
     } catch (error) {
-      console.error('❌ [MeetingService] Erreur mise à jour permissions:', error);
+      console.error('\u274C [MeetingService] Erreur mise \u00E0 jour permissions:', error);
       throw error;
     }
   }
 
   /**
-   * Réinitialiser l'état du service
+   * R\u00E9initialiser l'\u00E9tat du service
    */
   reset() {
     this.currentMeeting = null;
@@ -4655,24 +5181,24 @@ Meetings.MeetingService = class MeetingService {
   };
 
 
-// --- MÉDIAS ET PÉRIPHÉRIQUES ---
+// --- M\u00C9DIAS ET P\u00C9RIPH\u00C9RIQUES ---
 
 /**
  * ============================================
  *  MEETING MEDIA ADAPTER
  * ============================================
  *
- * Ce fichier sert d'interface entre le module Meeting et le système d'appel
+ * Ce fichier sert d'interface entre le module Meeting et le syst\u00E8me d'appel
  * de groupe existant (CallManager).
  *
- * RESPONSABILITÉS:
+ * RESPONSABILIT\u00C9S:
  * - Adapter les meetings aux appels de groupe existants
- * - Gérer la transition meeting → salle live
- * - Gérer les médias (caméra/micro) pour les meetings
+ * - G\u00E9rer la transition meeting \u2192 salle live
+ * - G\u00E9rer les m\u00E9dias (cam\u00E9ra/micro) pour les meetings
  * - Ne PAS modifier CallManager.js
  *
  * PRINCIPE: Utiliser les interfaces existantes de CallManager pour les appels
- * de groupe, mais isoler la logique spécifique aux meetings.
+ * de groupe, mais isoler la logique sp\u00E9cifique aux meetings.
  */
 
 Meetings.MeetingMediaAdapter = class MeetingMediaAdapter {
@@ -4692,12 +5218,12 @@ Meetings.MeetingMediaAdapter = class MeetingMediaAdapter {
   }
 
   /**
-   * Obtenir la liste des périphériques disponibles
+   * Obtenir la liste des p\u00E9riph\u00E9riques disponibles
    */
   async getDevices() {
     try {
-      // enumerateDevices n'a pas besoin d'ouvrir le micro ni la caméra. Ouvrir
-      // un flux ici puis un second pour l'aperçu fait échouer la caméra sur Android.
+      // enumerateDevices n'a pas besoin d'ouvrir le micro ni la cam\u00E9ra. Ouvrir
+      // un flux ici puis un second pour l'aper\u00E7u fait \u00E9chouer la cam\u00E9ra sur Android.
       const devices = await navigator.mediaDevices.enumerateDevices();
       return {
         cameras: devices.filter(d => d.kind === 'videoinput'),
@@ -4705,34 +5231,34 @@ Meetings.MeetingMediaAdapter = class MeetingMediaAdapter {
         speakers: devices.filter(d => d.kind === 'audiooutput')
       };
     } catch (error) {
-      console.error('❌ [MeetingMediaAdapter] Erreur obtention périphériques:', error);
+      console.error('\u274C [MeetingMediaAdapter] Erreur obtention p\u00E9riph\u00E9riques:', error);
       throw error;
     }
   }
 
   /**
-   * Sélectionner une caméra
+   * S\u00E9lectionner une cam\u00E9ra
    */
   selectCamera(deviceId) {
     this.selectedCamera = deviceId;
   }
 
   /**
-   * Sélectionner un microphone
+   * S\u00E9lectionner un microphone
    */
   selectMicrophone(deviceId) {
     this.selectedMicrophone = deviceId;
   }
 
   /**
-   * Sélectionner un haut-parleur
+   * S\u00E9lectionner un haut-parleur
    */
   selectSpeaker(deviceId) {
     this.selectedSpeaker = deviceId;
   }
 
   /**
-   * Préparer les médias pour un aperçu
+   * Pr\u00E9parer les m\u00E9dias pour un aper\u00E7u
    */
   async preparePreview(isVideo = true, isAudio = true) {
     try {
@@ -4751,13 +5277,13 @@ Meetings.MeetingMediaAdapter = class MeetingMediaAdapter {
       this.preparedMedia = stream;
       return stream;
     } catch (error) {
-      console.error('❌ [MeetingMediaAdapter] Erreur préparation média:', error);
+      console.error('\u274C [MeetingMediaAdapter] Erreur pr\u00E9paration m\u00E9dia:', error);
       throw error;
     }
   }
 
   /**
-   * Arrêter l'aperçu
+   * Arr\u00EAter l'aper\u00E7u
    */
   stopPreview() {
     if (this.preparedMedia) {
@@ -4795,24 +5321,24 @@ Meetings.MeetingMediaAdapter = class MeetingMediaAdapter {
   }
 
   /**
-   * Transférer les médias préparés à CallManager pour rejoindre une réunion
+   * Transf\u00E9rer les m\u00E9dias pr\u00E9par\u00E9s \u00E0 CallManager pour rejoindre une r\u00E9union
    */
   async transferMediaToCallManager(isVideo) {
     if (!this.callManager) {
-      throw new Error('CallManager non initialisé');
+      throw new Error('CallManager non initialis\u00E9');
     }
 
     if (!this.preparedMedia) {
-      // Si pas de média préparé, en acquérir un
+      // Si pas de m\u00E9dia pr\u00E9par\u00E9, en acqu\u00E9rir un
       const wantsVideo = isVideo ?? meetingService.currentMeeting?.isVideo ?? true;
       await this.preparePreview(wantsVideo);
     }
 
-    // CallManager utilise déjà acquireGroupMedia, on peut l'utiliser
-    // mais on s'assure d'utiliser les périphériques sélectionnés
+    // CallManager utilise d\u00E9j\u00E0 acquireGroupMedia, on peut l'utiliser
+    // mais on s'assure d'utiliser les p\u00E9riph\u00E9riques s\u00E9lectionn\u00E9s
     const wantsVideo = isVideo ?? meetingService.currentMeeting?.isVideo ?? true;
-    // Libérer l'aperçu avant d'ouvrir la caméra d'appel : Android n'autorise
-    // souvent qu'une seule capture simultanée dans la WebView.
+    // Lib\u00E9rer l'aper\u00E7u avant d'ouvrir la cam\u00E9ra d'appel : Android n'autorise
+    // souvent qu'une seule capture simultan\u00E9e dans la WebView.
     if (this.callManager.stopPreview) {
       this.callManager.stopPreview();
     } else {
@@ -4822,7 +5348,7 @@ Meetings.MeetingMediaAdapter = class MeetingMediaAdapter {
   }
 
   /**
-   * Basculer la caméra (on/off)
+   * Basculer la cam\u00E9ra (on/off)
    */
   async toggleCamera(enabled) {
     if (!this.callManager) return;
@@ -4848,41 +5374,41 @@ Meetings.MeetingMediaAdapter = class MeetingMediaAdapter {
   }
 
   /**
-   * Rejoindre une réunion via CallManager
+   * Rejoindre une r\u00E9union via CallManager
    */
   async joinMeeting(code) {
     if (!this.callManager) {
-      throw new Error('CallManager non initialisé');
+      throw new Error('CallManager non initialis\u00E9');
     }
 
-    // Utiliser la méthode existante de CallManager pour rejoindre
+    // Utiliser la m\u00E9thode existante de CallManager pour rejoindre
     return this.callManager.joinMeeting(code);
   }
 
   /**
-   * Démarrer une réunion via CallManager
+   * D\u00E9marrer une r\u00E9union via CallManager
    */
   async startMeeting(code) {
     if (!this.callManager) {
-      throw new Error('CallManager non initialisé');
+      throw new Error('CallManager non initialis\u00E9');
     }
 
-    // Utiliser la méthode existante de CallManager pour démarrer
+    // Utiliser la m\u00E9thode existante de CallManager pour d\u00E9marrer
     return this.callManager.startMeeting(code);
   }
 
   /**
-   * Quitter la réunion via CallManager
+   * Quitter la r\u00E9union via CallManager
    */
   async leaveMeeting() {
     if (!this.callManager) return;
 
-    // Utiliser la méthode existante de CallManager pour quitter
+    // Utiliser la m\u00E9thode existante de CallManager pour quitter
     this.callManager.endGroupCall();
   }
 
   /**
-   * Réinitialiser l'adaptateur
+   * R\u00E9initialiser l'adaptateur
    */
   reset() {
     this.stopPreview();
@@ -4900,8 +5426,8 @@ Meetings.MeetingMediaAdapter = class MeetingMediaAdapter {
  *  MEETING PARTICIPANTS - GESTION DES PARTICIPANTS
  * ============================================
  *
- * Ce fichier gère l'affichage et la gestion des participants
- * pendant une réunion en cours.
+ * Ce fichier g\u00E8re l'affichage et la gestion des participants
+ * pendant une r\u00E9union en cours.
  */
 
 Meetings.MeetingParticipants = class MeetingParticipants {
@@ -4967,7 +5493,7 @@ Meetings.MeetingParticipants = class MeetingParticipants {
       const listContainer = document.getElementById("participants-list");
       if (!listContainer) return;
 
-      // Priorité au roster live (WebRTC) — source de vérité pendant la réunion
+      // Priorit\u00E9 au roster live (WebRTC) \u2014 source de v\u00E9rit\u00E9 pendant la r\u00E9union
       if (window.callManager && Array.isArray(window.callManager.groupRoster) && window.callManager.groupRoster.length) {
         const roster = window.callManager.groupRoster.map(r => {
           const st = window.callManager.groupPeerStates?.get(r.userId) || {};
@@ -5018,8 +5544,8 @@ Meetings.MeetingParticipants = class MeetingParticipants {
       const state = p.state || "JOINED";
       const isOrganizer = hostId && userId === hostId;
       const isSelf = userId === myId;
-      // Les états média sont soit portés par l'événement, soit relus depuis
-      // l'état WebRTC live — sinon on n'invente pas de valeur par défaut.
+      // Les \u00E9tats m\u00E9dia sont soit port\u00E9s par l'\u00E9v\u00E9nement, soit relus depuis
+      // l'\u00E9tat WebRTC live \u2014 sinon on n'invente pas de valeur par d\u00E9faut.
       const liveState = window.callManager?.groupPeerStates?.get(userId) || {};
       const micEnabled = typeof p.micEnabled === "boolean" ? p.micEnabled : !liveState.micMuted;
       const camEnabled = typeof p.camEnabled === "boolean" ? p.camEnabled : !liveState.camOff;
@@ -5040,7 +5566,7 @@ Meetings.MeetingParticipants = class MeetingParticipants {
             <span class="media-status ${micEnabled ? 'enabled' : 'disabled'}" title="Microphone">
               <i class="fa-solid ${micEnabled ? 'fa-microphone' : 'fa-microphone-slash'}"></i>
             </span>
-            <span class="media-status ${camEnabled ? 'enabled' : 'disabled'}" title="Caméra">
+            <span class="media-status ${camEnabled ? 'enabled' : 'disabled'}" title="Cam\u00E9ra">
               <i class="fa-solid ${camEnabled ? 'fa-video' : 'fa-video-slash'}"></i>
             </span>
           </div>
@@ -5049,7 +5575,7 @@ Meetings.MeetingParticipants = class MeetingParticipants {
               <button class="participant-action-btn" data-participant-action="mic" title="Couper le micro">
                 <i class="fa-solid fa-microphone-slash"></i>
               </button>
-              <button class="participant-action-btn" data-participant-action="cam" title="Couper la caméra">
+              <button class="participant-action-btn" data-participant-action="cam" title="Couper la cam\u00E9ra">
                 <i class="fa-solid fa-video-slash"></i>
               </button>
               <button class="participant-action-btn" data-participant-action="remove" title="Retirer">
@@ -5086,7 +5612,7 @@ Meetings.MeetingParticipants = class MeetingParticipants {
     };
 
     try {
-      // Priorité WebSocket (évite CORS DELETE)
+      // Priorit\u00E9 WebSocket (\u00E9vite CORS DELETE)
       if (window.callManager && window.callManager.groupRoomId) {
         window.callManager.sendSignal({
           type: "meeting-kick",
@@ -5094,14 +5620,14 @@ Meetings.MeetingParticipants = class MeetingParticipants {
           roomId: this.currentRoomId || window.callManager.groupRoomId,
           targetUserId: userId,
         });
-        toast("Participant retiré");
+        toast("Participant retir\u00E9");
         setTimeout(() => this.loadParticipants(), 400);
         return;
       }
 
       if (window.meetingService) {
         await meetingService.removeParticipant(this.currentMeetingId, userId);
-        toast("Participant retiré");
+        toast("Participant retir\u00E9");
         this.loadParticipants();
       }
     } catch (error) {
@@ -5111,7 +5637,7 @@ Meetings.MeetingParticipants = class MeetingParticipants {
   }
 
   /**
-   * Mettre à jour en temps réel
+   * Mettre \u00E0 jour en temps r\u00E9el
    */
   updateParticipant(userId, state) {
     const existing = this.participants.get(userId) || { userId };
@@ -5120,7 +5646,7 @@ Meetings.MeetingParticipants = class MeetingParticipants {
   }
 
   /**
-   * Mettre à jour l'état média d'un participant
+   * Mettre \u00E0 jour l'\u00E9tat m\u00E9dia d'un participant
    */
   updateParticipantMedia(userId, mediaState) {
     const existing = this.participants.get(userId) || { userId };
@@ -5129,7 +5655,7 @@ Meetings.MeetingParticipants = class MeetingParticipants {
   }
 
   /**
-   * Réinitialiser
+   * R\u00E9initialiser
    */
   reset() {
     this.close();
@@ -5140,15 +5666,15 @@ Meetings.MeetingParticipants = class MeetingParticipants {
   }
   };
 
-// --- CHAT EN TEMPS RÉEL ---
+// --- CHAT EN TEMPS R\u00C9EL ---
 
 /**
  * ============================================
- *  MEETING CHAT - CHAT INTÉGRÉ AUX RÉUNIONS
+ *  MEETING CHAT - CHAT INT\u00C9GR\u00C9 AUX R\u00C9UNIONS
  * ============================================
  *
- * Ce fichier gère le chat de réunion avec envoi/réception
- * de messages en temps réel.
+ * Ce fichier g\u00E8re le chat de r\u00E9union avec envoi/r\u00E9ception
+ * de messages en temps r\u00E9el.
  */
 
 Meetings.MeetingChat = class MeetingChat {
@@ -5192,7 +5718,7 @@ Meetings.MeetingChat = class MeetingChat {
         </div>
 
         <div class="chat-input-container">
-          <input type="text" id="chat-input" class="chat-input" maxlength="1000" placeholder="Écrire un message..."
+          <input type="text" id="chat-input" class="chat-input" maxlength="1000" placeholder="\u00C9crire un message..."
                  onkeypress="if(event.key === 'Enter') window.meetingChat.sendMessage()">
           <button class="chat-send-btn" onclick="window.meetingChat.sendMessage()">
             <i class="fa-solid fa-paper-plane"></i>
@@ -5229,8 +5755,8 @@ Meetings.MeetingChat = class MeetingChat {
       if (window.meetingService) {
         const history = await meetingService.loadChatHistory(requestedMeetingId);
         if (requestedMeetingId !== this.currentMeetingId) return;
-        // Les messages WebSocket reçus pendant le chargement ne doivent pas
-        // disparaître lorsque l'historique REST revient.
+        // Les messages WebSocket re\u00E7us pendant le chargement ne doivent pas
+        // dispara\u00EEtre lorsque l'historique REST revient.
         this.messages = this.mergeMessages(history, this.messages);
         this.renderMessages();
       }
@@ -5271,7 +5797,7 @@ Meetings.MeetingChat = class MeetingChat {
         <div class="chat-message ${isOwn ? 'own' : 'other'}">
           <div class="chat-message-content">${this.escapeHtml(msg.message)}</div>
           <div class="chat-message-meta">
-            ${!isOwn ? `${this.escapeHtml(msg.displayName || msg.userId || 'Participant')} • ` : ''}${time}
+            ${!isOwn ? `${this.escapeHtml(msg.displayName || msg.userId || 'Participant')} \u2022 ` : ''}${time}
           </div>
         </div>
       `;
@@ -5307,7 +5833,7 @@ Meetings.MeetingChat = class MeetingChat {
       if (sendButton) sendButton.disabled = true;
       const sent = window.callManager.sendSignal(payload);
       if (!sent) {
-        window.callManager.showCallToast("Connexion en cours, message en attente…");
+        window.callManager.showCallToast("Connexion en cours, message en attente\u2026");
       }
       clearTimeout(this.pendingSendTimeout);
       this.pendingSendTimeout = setTimeout(() => {
@@ -5317,7 +5843,7 @@ Meetings.MeetingChat = class MeetingChat {
         if (sendButton) sendButton.disabled = false;
         this.pendingSend = null;
         this.pendingSendTimeout = null;
-        window.callManager?.showCallToast("Message non confirmé. Vous pouvez réessayer.");
+        window.callManager?.showCallToast("Message non confirm\u00E9. Vous pouvez r\u00E9essayer.");
       }, 12000);
       return;
     }
@@ -5387,7 +5913,7 @@ Meetings.MeetingChat = class MeetingChat {
   }
 
   /**
-   * Échapper le HTML pour éviter XSS
+   * \u00C9chapper le HTML pour \u00E9viter XSS
    */
   escapeHtml(text) {
     const div = document.createElement('div');
@@ -5396,7 +5922,7 @@ Meetings.MeetingChat = class MeetingChat {
   }
 
   /**
-   * Réinitialiser
+   * R\u00E9initialiser
    */
   reset() {
     this.close();
@@ -5409,7 +5935,7 @@ Meetings.MeetingChat = class MeetingChat {
   }
 };
 
-// Instances utilisées par les fonctions CallManager et l'interface.
+// Instances utilis\u00E9es par les fonctions CallManager et l'interface.
 const meetingService = new Meetings.MeetingService();
 const meetingMediaAdapter = new Meetings.MeetingMediaAdapter();
 const meetingParticipants = new Meetings.MeetingParticipants();

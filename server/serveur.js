@@ -1,4 +1,4 @@
-// Chargeur .env minimal (sans dépendance) : lit ../.env si présent.
+// Chargeur .env minimal (sans d\u00E9pendance) : lit ../.env si pr\u00E9sent.
 // Sur Render, utiliser les variables d'environnement du dashboard (prioritaires).
 try {
   const fsEnv = require("fs");
@@ -59,14 +59,14 @@ const TURN_CONFIG = {
 // Essayer de lire depuis une variable d'environnement (Render) ou depuis un fichier local
 let serviceAccount;
 if (process.env.FIREBASE_SERVICE_ACCOUNT) {
-  // Pour Render : la clé est stockée dans une variable d'environnement
+  // Pour Render : la cl\u00E9 est stock\u00E9e dans une variable d'environnement
   serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
 } else {
-  // Pour le développement local : lire depuis un fichier
+  // Pour le d\u00E9veloppement local : lire depuis un fichier
   try {
     serviceAccount = require("../serviceAccountKey.json");
   } catch (error) {
-    console.error("❌ Erreur : Impossible de charger la clé Firebase. Veuillez définir la variable d'environnement FIREBASE_SERVICE_ACCOUNT ou placer un fichier serviceAccountKey.json");
+    console.error("\u274C Erreur : Impossible de charger la cl\u00E9 Firebase. Veuillez d\u00E9finir la variable d'environnement FIREBASE_SERVICE_ACCOUNT ou placer un fichier serviceAccountKey.json");
     process.exit(1);
   }
 }
@@ -75,12 +75,12 @@ initializeApp({
   credential: cert(serviceAccount),
 });
 
-// Initialisation de Firestore pour la persistance des réunions
+// Initialisation de Firestore pour la persistance des r\u00E9unions
 const db = getFirestore();
 
 const app = express();
 
-// Nettoie les schémas PATCH/POST REST (qui étaient cassés : req.body undefined → 500)
+// Nettoie les sch\u00E9mas PATCH/POST REST (qui \u00E9taient cass\u00E9s : req.body undefined \u2192 500)
 app.use(express.json({ limit: "2mb" }));
 
 // Middleware CORS permissif pour wake-up Render + tests
@@ -99,23 +99,23 @@ const wss = new WebSocketServer({ server });
 
 // Carte globale persistante (RAM) pour conserver les utilisateurs et leurs tokens FCM
 const users = new Map();
-// Noms d'affichage (userId -> nom), alimentés à l'enregistrement
+// Noms d'affichage (userId -> nom), aliment\u00E9s \u00E0 l'enregistrement
 const userDisplayNames = new Map();
 function getUserDisplayName(userId) {
   const n = userDisplayNames.get(userId);
   return n && n !== userId ? n : null;
 }
 
-// Carte des tokens d'authentification utilisateur (userId → {token, createdAt})
-// Permet d'empêcher l'usurpation d'identité
+// Carte des tokens d'authentification utilisateur (userId \u2192 {token, createdAt})
+// Permet d'emp\u00EAcher l'usurpation d'identit\u00E9
 const userAuthTokens = new Map();
 
-// Durée de validité des tokens (24 heures)
+// Dur\u00E9e de validit\u00E9 des tokens (24 heures)
 const TOKEN_VALIDITY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Génère un token d'authentification unique pour un utilisateur
- * Format sécurisé : 32 caractères hexadécimaux
+ * G\u00E9n\u00E8re un token d'authentification unique pour un utilisateur
+ * Format s\u00E9curis\u00E9 : 32 caract\u00E8res hexad\u00E9cimaux
  */
 function generateAuthToken(userId) {
   const timestamp = Date.now().toString(16);
@@ -125,7 +125,7 @@ function generateAuthToken(userId) {
 }
 
 /**
- * Vérifie si un token est valide (existe et n'est pas expiré)
+ * V\u00E9rifie si un token est valide (existe et n'est pas expir\u00E9)
  */
 function validateAuthToken(userId, token) {
   const stored = userAuthTokens.get(userId);
@@ -133,10 +133,10 @@ function validateAuthToken(userId, token) {
     return false;
   }
 
-  // Vérifier l'expiration
+  // V\u00E9rifier l'expiration
   const now = Date.now();
   if (now - stored.createdAt > TOKEN_VALIDITY_MS) {
-    console.warn(`⚠️ Token expiré pour ${userId}`);
+    console.warn(`\u26A0\uFE0F Token expir\u00E9 pour ${userId}`);
     userAuthTokens.delete(userId);
     return false;
   }
@@ -144,18 +144,18 @@ function validateAuthToken(userId, token) {
   return true;
 }
 
-// Stockage temporaire en mémoire RAM pour les offres d'appel (évite de surcharger FCM)
+// Stockage temporaire en m\u00E9moire RAM pour les offres d'appel (\u00E9vite de surcharger FCM)
 const pendingCalls = new Map();
 
-// Rate limiter pour les tentatives de join de réunion (IP → {count, lastAttempt})
+// Rate limiter pour les tentatives de join de r\u00E9union (IP \u2192 {count, lastAttempt})
 const meetingJoinRateLimiter = new Map();
 const RATE_LIMIT_WINDOW = 60000; // 1 minute
 const RATE_LIMIT_MAX_ATTEMPTS = 10; // 10 tentatives par minute
 
 /**
- * Vérifie si une IP a dépassé la limite de tentatives de join
+ * V\u00E9rifie si une IP a d\u00E9pass\u00E9 la limite de tentatives de join
  * @param {string} ip - Adresse IP du client
- * @returns {boolean} true si autorisé, false si rate limit atteint
+ * @returns {boolean} true si autoris\u00E9, false si rate limit atteint
  */
 function checkMeetingJoinRateLimit(ip) {
   const now = Date.now();
@@ -166,19 +166,19 @@ function checkMeetingJoinRateLimit(ip) {
     return true;
   }
 
-  // Si la fenêtre de temps est expirée, réinitialiser
+  // Si la fen\u00EAtre de temps est expir\u00E9e, r\u00E9initialiser
   if (now - record.lastAttempt > RATE_LIMIT_WINDOW) {
     meetingJoinRateLimiter.set(ip, { count: 1, lastAttempt: now });
     return true;
   }
 
-  // Vérifier si la limite est atteinte
+  // V\u00E9rifier si la limite est atteinte
   if (record.count >= RATE_LIMIT_MAX_ATTEMPTS) {
-    console.warn(`⚠️ Rate limit atteint pour IP ${ip}: ${record.count} tentatives`);
+    console.warn(`\u26A0\uFE0F Rate limit atteint pour IP ${ip}: ${record.count} tentatives`);
     return false;
   }
 
-  // Incrémenter le compteur
+  // Incr\u00E9menter le compteur
   record.count++;
   record.lastAttempt = now;
   meetingJoinRateLimiter.set(ip, record);
@@ -186,43 +186,43 @@ function checkMeetingJoinRateLimit(ip) {
 }
 
 /**
- * Valide et sanitize une chaîne de caractères
- * @param {string} str - Chaîne à valider
+ * Valide et sanitize une cha\u00EEne de caract\u00E8res
+ * @param {string} str - Cha\u00EEne \u00E0 valider
  * @param {number} maxLength - Longueur maximale
- * @returns {string} Chaîne sanitizée
+ * @returns {string} Cha\u00EEne sanitiz\u00E9e
  */
 function sanitizeString(str, maxLength = 1000) {
   if (typeof str !== 'string') return '';
   // Tronquer si trop long
   if (str.length > maxLength) str = str.substring(0, maxLength);
-  // Supprimer les caractères dangereux
+  // Supprimer les caract\u00E8res dangereux
   return str.replace(/[<>]/g, '');
 }
 
 /**
- * Valide les données d'un message de réunion
- * @param {object} data - Données du message
+ * Valide les donn\u00E9es d'un message de r\u00E9union
+ * @param {object} data - Donn\u00E9es du message
  * @param {string} type - Type de message
  * @returns {object} {valid: boolean, reason: string}
  */
 function validateMeetingMessage(data, type) {
   if (!data || typeof data !== 'object') {
-    return { valid: false, reason: 'Données invalides' };
+    return { valid: false, reason: 'Donn\u00E9es invalides' };
   }
 
   switch (type) {
     case 'meeting-create':
       if (!data.title || typeof data.title !== 'string' || data.title.length > 100) {
-        return { valid: false, reason: 'Titre invalide (max 100 caractères)' };
+        return { valid: false, reason: 'Titre invalide (max 100 caract\u00E8res)' };
       }
       if (data.description && typeof data.description === 'string' && data.description.length > 500) {
-        return { valid: false, reason: 'Description trop longue (max 500 caractères)' };
+        return { valid: false, reason: 'Description trop longue (max 500 caract\u00E8res)' };
       }
       if (data.scheduledAt && typeof data.scheduledAt !== 'number') {
         return { valid: false, reason: 'Date invalide' };
       }
       if (data.durationMin && (typeof data.durationMin !== 'number' || data.durationMin < 15 || data.durationMin > 480)) {
-        return { valid: false, reason: 'Durée invalide (entre 15 et 480 minutes)' };
+        return { valid: false, reason: 'Dur\u00E9e invalide (entre 15 et 480 minutes)' };
       }
       break;
 
@@ -235,14 +235,14 @@ function validateMeetingMessage(data, type) {
 
     case 'meeting-cancel':
       if (!data.meetingId || typeof data.meetingId !== 'string' || data.meetingId.length > 100) {
-        return { valid: false, reason: 'ID de réunion invalide' };
+        return { valid: false, reason: 'ID de r\u00E9union invalide' };
       }
       break;
 
     case 'meeting-approve':
     case 'meeting-reject':
       if (!data.meetingId || typeof data.meetingId !== 'string' || data.meetingId.length > 100) {
-        return { valid: false, reason: 'ID de réunion invalide' };
+        return { valid: false, reason: 'ID de r\u00E9union invalide' };
       }
       if (!data.userId || typeof data.userId !== 'string' || data.userId.length > 100) {
         return { valid: false, reason: 'ID utilisateur invalide' };
@@ -251,16 +251,16 @@ function validateMeetingMessage(data, type) {
 
     case 'meeting-end':
       if (!data.meetingId || typeof data.meetingId !== 'string' || data.meetingId.length > 100) {
-        return { valid: false, reason: 'ID de réunion invalide' };
+        return { valid: false, reason: 'ID de r\u00E9union invalide' };
       }
       break;
 
     case 'meeting-chat-message':
       if (!data.message || typeof data.message !== 'string' || data.message.length > 1000) {
-        return { valid: false, reason: 'Message invalide (max 1000 caractères)' };
+        return { valid: false, reason: 'Message invalide (max 1000 caract\u00E8res)' };
       }
       if (!data.meetingId || typeof data.meetingId !== 'string' || data.meetingId.length > 100) {
-        return { valid: false, reason: 'ID de réunion invalide' };
+        return { valid: false, reason: 'ID de r\u00E9union invalide' };
       }
       if (!data.roomId || typeof data.roomId !== 'string' || data.roomId.length > 100) {
         return { valid: false, reason: 'ID de salle invalide' };
@@ -275,7 +275,7 @@ function validateMeetingMessage(data, type) {
         return { valid: false, reason: 'ID utilisateur invalide' };
       }
       if (!data.state || typeof data.state !== 'object') {
-        return { valid: false, reason: 'État invalide' };
+        return { valid: false, reason: '\u00C9tat invalide' };
       }
       break;
 
@@ -287,9 +287,9 @@ function validateMeetingMessage(data, type) {
 }
 
 /**
- * Sanitize une chaîne pour éviter les injections XSS
- * NB : il existait DEUX définitions de sanitizeString ; la seconde écrasait
- * la première et rendait maxLength inopérant. Fusionnées ici.
+ * Sanitize une cha\u00EEne pour \u00E9viter les injections XSS
+ * NB : il existait DEUX d\u00E9finitions de sanitizeString ; la seconde \u00E9crasait
+ * la premi\u00E8re et rendait maxLength inop\u00E9rant. Fusionn\u00E9es ici.
  */
 function escapeHtmlServer(str) {
   if (typeof str !== "string") return "";
@@ -302,32 +302,32 @@ function escapeHtmlServer(str) {
 }
 
 // =========================================================
-// APPEL DE GROUPE — RoomManager (Style WhatsApp)
+// APPEL DE GROUPE \u2014 RoomManager (Style WhatsApp)
 // =========================================================
 /**
  * =========================================================
  *   GESTION DES APPELS DE GROUPE - SERVEUR
  * =========================================================
  * 
- * Classe RoomManager : Gère les salles d'appel de groupe en maillage (mesh)
+ * Classe RoomManager : G\u00E8re les salles d'appel de groupe en maillage (mesh)
  * 
  * ARCHITECTURE WEBRTC MESH :
- * - Chaque participant est connecté directement à tous les autres (maillage complet)
- * - Pas de serveur de médias central : les flux vidéo/audio circulent directement entre pairs
- * - Le serveur ne sert qu'à la signalisation (échange des offres/réponses SDP et candidats ICE)
+ * - Chaque participant est connect\u00E9 directement \u00E0 tous les autres (maillage complet)
+ * - Pas de serveur de m\u00E9dias central : les flux vid\u00E9o/audio circulent directement entre pairs
+ * - Le serveur ne sert qu'\u00E0 la signalisation (\u00E9change des offres/r\u00E9ponses SDP et candidats ICE)
  * 
  * COMPORTEMENT STYLE WHATSAPP :
- * - Pas d'hôte : la salle vit tant qu'au moins 1 participant est JOINED
- * - Chaque invité accepte ou refuse indépendamment
- * - Les invités peuvent rejoindre même après avoir refusé (tant que la salle est active)
- * - Chaque invitation expire après INVITE_TIMEOUT_MS (45 secondes)
+ * - Pas d'h\u00F4te : la salle vit tant qu'au moins 1 participant est JOINED
+ * - Chaque invit\u00E9 accepte ou refuse ind\u00E9pendamment
+ * - Les invit\u00E9s peuvent rejoindre m\u00EAme apr\u00E8s avoir refus\u00E9 (tant que la salle est active)
+ * - Chaque invitation expire apr\u00E8s INVITE_TIMEOUT_MS (45 secondes)
  * 
- * ÉTATS D'UN PARTICIPANT :
- * - RINGING : L'utilisateur est invité et n'a pas encore répondu
- * - JOINED : L'utilisateur a accepté et participe activement à l'appel
- * - LEFT : L'utilisateur a quitté l'appel volontairement
- * - DECLINED : L'utilisateur a refusé l'invitation
- * - MISSED : L'invitation a expiré (l'utilisateur n'a pas répondu à temps)
+ * \u00C9TATS D'UN PARTICIPANT :
+ * - RINGING : L'utilisateur est invit\u00E9 et n'a pas encore r\u00E9pondu
+ * - JOINED : L'utilisateur a accept\u00E9 et participe activement \u00E0 l'appel
+ * - LEFT : L'utilisateur a quitt\u00E9 l'appel volontairement
+ * - DECLINED : L'utilisateur a refus\u00E9 l'invitation
+ * - MISSED : L'invitation a expir\u00E9 (l'utilisateur n'a pas r\u00E9pondu \u00E0 temps)
  * 
  * CYCLE DE VIE D'UN PARTICIPANT :
  * RINGING -> JOINED -> LEFT
@@ -335,64 +335,64 @@ function escapeHtmlServer(str) {
  * RINGING -> MISSED (expiration du timer)
  * DECLINED/MISSED/LEFT -> JOINED (rejoindre possible)
  * 
- * CAPACITÉ :
- * - Maximum 6 participants simultanés (JOINED + RINGING comptés ensemble)
- * - WhatsApp limite à 8, mais 6 est raisonnable pour le maillage complet
+ * CAPACIT\u00C9 :
+ * - Maximum 6 participants simultan\u00E9s (JOINED + RINGING compt\u00E9s ensemble)
+ * - WhatsApp limite \u00E0 8, mais 6 est raisonnable pour le maillage complet
  */
 class RoomManager {
   constructor() {
     // Map globale de toutes les salles actives
-    // Clé : roomId (identifiant unique de la salle)
+    // Cl\u00E9 : roomId (identifiant unique de la salle)
     // Valeur : { roomId, creatorId, isVideo, createdAt, participants: Map<userId, {state, invitedBy, inviteTimer}>, isMeeting: boolean }
     this.rooms = new Map();
     
     // Maximum de participants par salle (JOINED + RINGING)
-    // Aligné sur le client (CallManager.GROUP_MAX_PARTICIPANTS = 6)
+    // Align\u00E9 sur le client (CallManager.GROUP_MAX_PARTICIPANTS = 6)
     // Limite pratique du maillage WebRTC (mesh) pour garder de bonnes performances
     this.MAX_PARTICIPANTS = 6;
     
-    // Délai d'expiration d'une invitation (45 secondes comme WhatsApp)
+    // D\u00E9lai d'expiration d'une invitation (45 secondes comme WhatsApp)
     this.INVITE_TIMEOUT_MS = 45000;
     
-    // Délai de grâce avant de marquer un utilisateur LEFT lors d'une déconnexion (30 secondes)
+    // D\u00E9lai de gr\u00E2ce avant de marquer un utilisateur LEFT lors d'une d\u00E9connexion (30 secondes)
     this.DISCONNECT_GRACE_MS = 30000;
     
-    // Map des timers de grâce pour les déconnexions (userId → timer)
+    // Map des timers de gr\u00E2ce pour les d\u00E9connexions (userId \u2192 timer)
     this.disconnectGraceTimers = new Map();
   }
 
   /**
    * =========================================================
-   *   CRÉATION DE SALLE
+   *   CR\u00C9ATION DE SALLE
    * =========================================================
    * 
-   * Crée une nouvelle salle d'appel de groupe
+   * Cr\u00E9e une nouvelle salle d'appel de groupe
    * 
    * UTILISATION : Quand un utilisateur lance un appel de groupe
-   * - Le créateur est automatiquement ajouté comme JOINED
-   * - L'ID de salle est généré : room_<timestamp>_<creatorId>
+   * - Le cr\u00E9ateur est automatiquement ajout\u00E9 comme JOINED
+   * - L'ID de salle est g\u00E9n\u00E9r\u00E9 : room_<timestamp>_<creatorId>
    * 
-   * @param {string} creatorId - Identifiant unique du créateur de la salle
-   * @param {boolean} isVideo - Type d'appel (true = vidéo, false = audio uniquement)
-   * @returns {object} La salle créée avec tous ses détails
+   * @param {string} creatorId - Identifiant unique du cr\u00E9ateur de la salle
+   * @param {boolean} isVideo - Type d'appel (true = vid\u00E9o, false = audio uniquement)
+   * @returns {object} La salle cr\u00E9\u00E9e avec tous ses d\u00E9tails
    */
   createRoom(creatorId, isVideo, isMeeting = false) {
-    // Génération d'un ID unique pour la salle
+    // G\u00E9n\u00E9ration d'un ID unique pour la salle
     const roomId = `room_${Date.now()}_${creatorId}`;
     
-    // Création de l'objet salle
+    // Cr\u00E9ation de l'objet salle
     const room = {
       roomId,           // Identifiant unique de la salle
-      creatorId,        // ID de l'utilisateur qui a créé la salle
-      isVideo,          // true = appel vidéo, false = appel audio
-      isMeeting,        // true = salle de réunion planifiée (ne ferme pas quand vide)
-      createdAt: Date.now(),  // Timestamp de création
-      endsAt: null,     // Timestamp de fin (pour les réunions)
-      participants: new Map(), // Pour les réunions, salle vide au départ
+      creatorId,        // ID de l'utilisateur qui a cr\u00E9\u00E9 la salle
+      isVideo,          // true = appel vid\u00E9o, false = appel audio
+      isMeeting,        // true = salle de r\u00E9union planifi\u00E9e (ne ferme pas quand vide)
+      createdAt: Date.now(),  // Timestamp de cr\u00E9ation
+      endsAt: null,     // Timestamp de fin (pour les r\u00E9unions)
+      participants: new Map(), // Pour les r\u00E9unions, salle vide au d\u00E9part
     };
     
-    // Pour les appels de groupe instantanés, le créateur est JOINED immédiatement
-    // Pour les réunions, la salle est vide et chacun JOINED via group-join
+    // Pour les appels de groupe instantan\u00E9s, le cr\u00E9ateur est JOINED imm\u00E9diatement
+    // Pour les r\u00E9unions, la salle est vide et chacun JOINED via group-join
     if (!isMeeting) {
       room.participants.set(creatorId, {
         state: "JOINED",
@@ -401,9 +401,9 @@ class RoomManager {
       });
     }
     
-    // Ajout de la salle à la Map globale
+    // Ajout de la salle \u00E0 la Map globale
     this.rooms.set(roomId, room);
-    console.log(`🏠 Salle créée : ${roomId} par ${creatorId} (${isVideo ? "vidéo" : "audio"}) ${isMeeting ? "[RÉUNION]" : "[GROUPE]"}`);
+    console.log(`\uD83C\uDFE0 Salle cr\u00E9\u00E9e : ${roomId} par ${creatorId} (${isVideo ? "vid\u00E9o" : "audio"}) ${isMeeting ? "[R\u00C9UNION]" : "[GROUPE]"}`);
     return room;
   }
 
@@ -412,22 +412,22 @@ class RoomManager {
    *   INVITATION DE PARTICIPANTS
    * =========================================================
    * 
-   * Invite des utilisateurs à une salle existante
+   * Invite des utilisateurs \u00E0 une salle existante
    * 
    * VALIDATIONS :
-   * - L'inviteur doit être JOINED dans la salle
-   * - L'invité ne doit pas déjà être JOINED ou RINGING dans cette salle
-   * - L'invité ne doit pas être occupé dans une autre salle
-   * - La salle ne doit pas être pleine (max 6 participants)
+   * - L'inviteur doit \u00EAtre JOINED dans la salle
+   * - L'invit\u00E9 ne doit pas d\u00E9j\u00E0 \u00EAtre JOINED ou RINGING dans cette salle
+   * - L'invit\u00E9 ne doit pas \u00EAtre occup\u00E9 dans une autre salle
+   * - La salle ne doit pas \u00EAtre pleine (max 6 participants)
    * 
-   * RÉINVITATION :
-   * - Si un utilisateur a LEFT/DECLINED/MISSED, il peut être réinvité
-   * - Son timer est réinitialisé et son état repasse à RINGING
+   * R\u00C9INVITATION :
+   * - Si un utilisateur a LEFT/DECLINED/MISSED, il peut \u00EAtre r\u00E9invit\u00E9
+   * - Son timer est r\u00E9initialis\u00E9 et son \u00E9tat repasse \u00E0 RINGING
    * 
    * @param {string} roomId - Identifiant de la salle
-   * @param {Array<string>} invitedIds - Liste des identifiants à inviter
-   * @param {string} inviterId - Identifiant de celui qui invite (doit être JOINED)
-   * @returns {Array<{userId, success, reason}>} Résultat pour chaque invitation
+   * @param {Array<string>} invitedIds - Liste des identifiants \u00E0 inviter
+   * @param {string} inviterId - Identifiant de celui qui invite (doit \u00EAtre JOINED)
+   * @returns {Array<{userId, success, reason}>} R\u00E9sultat pour chaque invitation
    */
   invite(roomId, invitedIds, inviterId) {
     const room = this.rooms.get(roomId);
@@ -435,44 +435,44 @@ class RoomManager {
       return [];
     }
 
-    // Garde-fou : invitedIds doit être un tableau
+    // Garde-fou : invitedIds doit \u00EAtre un tableau
     const ids = Array.isArray(invitedIds) ? invitedIds : [];
     const results = [];
     const inviterState = room.participants.get(inviterId);
 
-    // Vérifier que l'inviteur est JOINED (autorisation)
+    // V\u00E9rifier que l'inviteur est JOINED (autorisation)
     if (!inviterState || inviterState.state !== "JOINED") {
       return ids.map((id) => ({
         userId: id,
         success: false,
-        reason: "Non autorisé",
+        reason: "Non autoris\u00E9",
       }));
     }
 
     // Traitement de chaque invitation
     for (const invitedId of ids) {
-      // Vérifier que l'invité n'est pas déjà dans la salle (sauf LEFT/DECLINED/MISSED qu'on peut réinviter)
+      // V\u00E9rifier que l'invit\u00E9 n'est pas d\u00E9j\u00E0 dans la salle (sauf LEFT/DECLINED/MISSED qu'on peut r\u00E9inviter)
       const existingParticipant = room.participants.get(invitedId);
       if (existingParticipant && (existingParticipant.state === "JOINED" || existingParticipant.state === "RINGING")) {
         results.push({
           userId: invitedId,
           success: false,
-          reason: "Déjà dans la salle",
+          reason: "D\u00E9j\u00E0 dans la salle",
         });
         continue;
       }
 
-      // Vérifier que l'invité n'est pas déjà dans une autre salle (seulement JOINED/RINGING bloquent)
+      // V\u00E9rifier que l'invit\u00E9 n'est pas d\u00E9j\u00E0 dans une autre salle (seulement JOINED/RINGING bloquent)
       if (this.isUserInAnyRoom(invitedId)) {
         results.push({
           userId: invitedId,
           success: false,
-          reason: "Occupé",
+          reason: "Occup\u00E9",
         });
         continue;
       }
 
-      // Vérifier la capacité maximale de la salle
+      // V\u00E9rifier la capacit\u00E9 maximale de la salle
       const totalParticipants = room.participants.size;
       if (totalParticipants >= this.MAX_PARTICIPANTS) {
         results.push({
@@ -483,14 +483,14 @@ class RoomManager {
         continue;
       }
 
-      // Cas 1 : L'utilisateur existe déjà (LEFT/DECLINED/MISSED) -> réinviter
+      // Cas 1 : L'utilisateur existe d\u00E9j\u00E0 (LEFT/DECLINED/MISSED) -> r\u00E9inviter
       if (existingParticipant) {
         // Annuler l'ancien timer d'invitation s'il existe
         if (existingParticipant.inviteTimer) {
           clearTimeout(existingParticipant.inviteTimer);
         }
 
-        // Réinitialiser à RINGING avec nouveau timer d'expiration
+        // R\u00E9initialiser \u00E0 RINGING avec nouveau timer d'expiration
         const inviteTimer = setTimeout(() => {
           this.markMissed(roomId, invitedId);
         }, this.INVITE_TIMEOUT_MS);
@@ -499,13 +499,13 @@ class RoomManager {
         existingParticipant.invitedBy = inviterId;
         existingParticipant.inviteTimer = inviteTimer;
 
-        console.log(`📩 ${invitedId} réinvité à la salle ${roomId} par ${inviterId} (état précédent: ${existingParticipant.state})`);
+        console.log(`\uD83D\uDCE9 ${invitedId} r\u00E9invit\u00E9 \u00E0 la salle ${roomId} par ${inviterId} (\u00E9tat pr\u00E9c\u00E9dent: ${existingParticipant.state})`);
         results.push({
           userId: invitedId,
           success: true,
         });
       } else {
-        // Cas 2 : Nouvel invité -> ajouter avec état RINGING
+        // Cas 2 : Nouvel invit\u00E9 -> ajouter avec \u00E9tat RINGING
         const inviteTimer = setTimeout(() => {
           this.markMissed(roomId, invitedId);
         }, this.INVITE_TIMEOUT_MS);
@@ -516,7 +516,7 @@ class RoomManager {
           inviteTimer,
         });
 
-        console.log(`📩 ${invitedId} invité à la salle ${roomId} par ${inviterId}`);
+        console.log(`\uD83D\uDCE9 ${invitedId} invit\u00E9 \u00E0 la salle ${roomId} par ${inviterId}`);
         results.push({
           userId: invitedId,
           success: true,
@@ -524,7 +524,7 @@ class RoomManager {
       }
     }
 
-    // Diffuser le roster mis à jour à tous les participants JOINED
+    // Diffuser le roster mis \u00E0 jour \u00E0 tous les participants JOINED
     this.broadcastRoster(roomId);
 
     return results;
@@ -535,21 +535,21 @@ class RoomManager {
    *   REJOINDRE UNE SALLE
    * =========================================================
    * 
-   * Un utilisateur rejoint une salle (accepte l'invitation ou rejoint après avoir refusé)
+   * Un utilisateur rejoint une salle (accepte l'invitation ou rejoint apr\u00E8s avoir refus\u00E9)
    * 
    * VALIDATIONS :
    * - La salle doit exister
-   * - Si l'utilisateur n'est pas dans la salle : vérifier la capacité
-   * - Si l'utilisateur n'est pas dans la salle : vérifier qu'il n'est pas dans une autre salle
+   * - Si l'utilisateur n'est pas dans la salle : v\u00E9rifier la capacit\u00E9
+   * - Si l'utilisateur n'est pas dans la salle : v\u00E9rifier qu'il n'est pas dans une autre salle
    * 
    * EFFETS :
-   * - L'état passe à JOINED
-   * - Le timer d'invitation est annulé
-   * - Le roster est diffusé à tous les participants
+   * - L'\u00E9tat passe \u00E0 JOINED
+   * - Le timer d'invitation est annul\u00E9
+   * - Le roster est diffus\u00E9 \u00E0 tous les participants
    * 
    * @param {string} roomId - Identifiant de la salle
    * @param {string} userId - Identifiant de l'utilisateur
-   * @returns {boolean} true si rejoint avec succès, false sinon
+   * @returns {boolean} true si rejoint avec succ\u00E8s, false sinon
    */
   join(roomId, userId) {
     const room = this.rooms.get(roomId);
@@ -561,12 +561,12 @@ class RoomManager {
 
     // Cas 1 : L'utilisateur n'est pas encore dans la salle
     if (!participant) {
-      // Vérifier la capacité maximale
+      // V\u00E9rifier la capacit\u00E9 maximale
       if (room.participants.size >= this.MAX_PARTICIPANTS) {
         return false;
       }
 
-      // Vérifier qu'il n'est pas déjà dans une autre salle
+      // V\u00E9rifier qu'il n'est pas d\u00E9j\u00E0 dans une autre salle
       if (this.isUserInAnyRoom(userId)) {
         return false;
       }
@@ -577,10 +577,10 @@ class RoomManager {
         invitedBy: userId,
         inviteTimer: null,
       });
-      console.log(`👤 ${userId} a rejoint la salle ${roomId}`);
+      console.log(`\uD83D\uDC64 ${userId} a rejoint la salle ${roomId}`);
     } else {
-      // Cas 2 : L'utilisateur est déjà dans la salle (LEFT/DECLINED/MISSED/RINGING)
-      // Changer son état à JOINED
+      // Cas 2 : L'utilisateur est d\u00E9j\u00E0 dans la salle (LEFT/DECLINED/MISSED/RINGING)
+      // Changer son \u00E9tat \u00E0 JOINED
       // Annuler le timer d'invitation s'il existe
       if (participant.inviteTimer) {
         clearTimeout(participant.inviteTimer);
@@ -588,10 +588,10 @@ class RoomManager {
       }
 
       participant.state = "JOINED";
-      console.log(`👤 ${userId} a rejoint la salle ${roomId} (état mis à jour)`);
+      console.log(`\uD83D\uDC64 ${userId} a rejoint la salle ${roomId} (\u00E9tat mis \u00E0 jour)`);
     }
 
-    // Diffuser le roster mis à jour à tous les participants JOINED
+    // Diffuser le roster mis \u00E0 jour \u00E0 tous les participants JOINED
     this.broadcastRoster(roomId);
 
     return true;
@@ -606,19 +606,19 @@ class RoomManager {
    * 
    * VALIDATIONS :
    * - La salle doit exister
-   * - L'utilisateur doit être en état RINGING
+   * - L'utilisateur doit \u00EAtre en \u00E9tat RINGING
    * 
    * EFFETS :
-   * - L'état passe à DECLINED
-   * - Le timer d'invitation est annulé
-   * - Le roster est diffusé à tous les participants
-   * - La salle peut être fermée si plus personne n'est actif
+   * - L'\u00E9tat passe \u00E0 DECLINED
+   * - Le timer d'invitation est annul\u00E9
+   * - Le roster est diffus\u00E9 \u00E0 tous les participants
+   * - La salle peut \u00EAtre ferm\u00E9e si plus personne n'est actif
    * 
-   * NOTE : L'utilisateur peut être réinvité plus tard
+   * NOTE : L'utilisateur peut \u00EAtre r\u00E9invit\u00E9 plus tard
    * 
    * @param {string} roomId - Identifiant de la salle
    * @param {string} userId - Identifiant de l'utilisateur
-   * @returns {boolean} true si refusé avec succès, false sinon
+   * @returns {boolean} true si refus\u00E9 avec succ\u00E8s, false sinon
    */
   decline(roomId, userId) {
     const room = this.rooms.get(roomId);
@@ -638,12 +638,12 @@ class RoomManager {
     }
 
     participant.state = "DECLINED";
-    console.log(`🚫 ${userId} a refusé l'invitation à la salle ${roomId}`);
+    console.log(`\uD83D\uDEAB ${userId} a refus\u00E9 l'invitation \u00E0 la salle ${roomId}`);
 
-    // Diffuser le roster mis à jour à tous les participants JOINED
+    // Diffuser le roster mis \u00E0 jour \u00E0 tous les participants JOINED
     this.broadcastRoster(roomId);
 
-    // Vérifier si la salle doit être fermée (plus personne actif)
+    // V\u00E9rifier si la salle doit \u00EAtre ferm\u00E9e (plus personne actif)
     this.checkRoomClosure(roomId);
 
     return true;
@@ -658,19 +658,19 @@ class RoomManager {
    * 
    * VALIDATIONS :
    * - La salle doit exister
-   * - L'utilisateur doit être dans la salle
+   * - L'utilisateur doit \u00EAtre dans la salle
    * 
    * EFFETS :
-   * - L'état passe à LEFT
-   * - Le timer d'invitation est annulé
-   * - Le roster est diffusé à tous les participants
-   * - La salle peut être fermée si plus personne n'est actif
+   * - L'\u00E9tat passe \u00E0 LEFT
+   * - Le timer d'invitation est annul\u00E9
+   * - Le roster est diffus\u00E9 \u00E0 tous les participants
+   * - La salle peut \u00EAtre ferm\u00E9e si plus personne n'est actif
    * 
-   * NOTE : L'utilisateur peut être réinvité plus tard
+   * NOTE : L'utilisateur peut \u00EAtre r\u00E9invit\u00E9 plus tard
    * 
    * @param {string} roomId - Identifiant de la salle
    * @param {string} userId - Identifiant de l'utilisateur
-   * @returns {boolean} true si quitté avec succès, false sinon
+   * @returns {boolean} true si quitt\u00E9 avec succ\u00E8s, false sinon
    */
   leave(roomId, userId) {
     const room = this.rooms.get(roomId);
@@ -690,12 +690,12 @@ class RoomManager {
     }
 
     participant.state = "LEFT";
-    console.log(`👋 ${userId} a quitté la salle ${roomId}`);
+    console.log(`\uD83D\uDC4B ${userId} a quitt\u00E9 la salle ${roomId}`);
 
-    // Diffuser le roster mis à jour à tous les participants JOINED
+    // Diffuser le roster mis \u00E0 jour \u00E0 tous les participants JOINED
     this.broadcastRoster(roomId);
 
-    // Vérifier si la salle doit être fermée (plus personne actif)
+    // V\u00E9rifier si la salle doit \u00EAtre ferm\u00E9e (plus personne actif)
     this.checkRoomClosure(roomId);
 
     return true;
@@ -703,21 +703,21 @@ class RoomManager {
 
   /**
    * =========================================================
-   *   MARQUER APPEL MANQUÉ
+   *   MARQUER APPEL MANQU\u00C9
    * =========================================================
    * 
    * Marque un utilisateur comme MISSED quand son invitation expire
    * 
    * VALIDATIONS :
    * - La salle doit exister
-   * - L'utilisateur doit être en état RINGING
+   * - L'utilisateur doit \u00EAtre en \u00E9tat RINGING
    * 
    * EFFETS :
-   * - L'état passe à MISSED
-   * - Le timer est supprimé
-   * - Une notification FCM est envoyée (appel manqué)
-   * - Le roster est diffusé à tous les participants
-   * - La salle peut être fermée si plus personne n'est actif
+   * - L'\u00E9tat passe \u00E0 MISSED
+   * - Le timer est supprim\u00E9
+   * - Une notification FCM est envoy\u00E9e (appel manqu\u00E9)
+   * - Le roster est diffus\u00E9 \u00E0 tous les participants
+   * - La salle peut \u00EAtre ferm\u00E9e si plus personne n'est actif
    * 
    * @param {string} roomId - Identifiant de la salle
    * @param {string} userId - Identifiant de l'utilisateur
@@ -735,32 +735,32 @@ class RoomManager {
 
     participant.state = "MISSED";
     participant.inviteTimer = null;
-    console.log(`⏰ Invitation expirée pour ${userId} dans la salle ${roomId}`);
+    console.log(`\u23F0 Invitation expir\u00E9e pour ${userId} dans la salle ${roomId}`);
 
-    // Envoyer notification FCM d'appel manqué
+    // Envoyer notification FCM d'appel manqu\u00E9
     const user = users.get(userId);
     if (user?.pushToken) {
       envoyerNotificationAppelManque(
         user.pushToken,
         room.creatorId,
         room.isVideo,
-        null, // Pas de notId spécifique pour les appels de groupe
+        null, // Pas de notId sp\u00E9cifique pour les appels de groupe
       );
     }
 
-    // Diffuser le roster mis à jour à tous les participants JOINED
+    // Diffuser le roster mis \u00E0 jour \u00E0 tous les participants JOINED
     this.broadcastRoster(roomId);
 
-    // Vérifier si la salle doit être fermée (plus personne actif)
+    // V\u00E9rifier si la salle doit \u00EAtre ferm\u00E9e (plus personne actif)
     this.checkRoomClosure(roomId);
   }
 
   /**
    * =========================================================
-   *   RÉCUPÉRER LE ROSTER
+   *   R\u00C9CUP\u00C9RER LE ROSTER
    * =========================================================
    * 
-   * Récupère la liste de tous les participants avec leur état
+   * R\u00E9cup\u00E8re la liste de tous les participants avec leur \u00E9tat
    * 
    * @param {string} roomId - Identifiant de la salle
    * @returns {Array<{userId, state}>} Roster ou null si salle inexistante
@@ -789,7 +789,7 @@ class RoomManager {
    * 
    * Compte le nombre de participants JOINED dans une salle
    * 
-   * UTILISATION : Pour vérifier si l'appel est en cours
+   * UTILISATION : Pour v\u00E9rifier si l'appel est en cours
    * 
    * @param {string} roomId - Identifiant de la salle
    * @returns {number} Nombre de participants JOINED
@@ -816,7 +816,7 @@ class RoomManager {
    * 
    * Compte le nombre de participants RINGING dans une salle
    * 
-   * UTILISATION : Pour vérifier combien de personnes sont en train de sonner
+   * UTILISATION : Pour v\u00E9rifier combien de personnes sont en train de sonner
    * 
    * @param {string} roomId - Identifiant de la salle
    * @returns {number} Nombre de participants RINGING
@@ -841,17 +841,17 @@ class RoomManager {
    *   DIFFUSER LE ROSTER
    * =========================================================
    * 
-   * Diffuse le roster à tous les participants JOINED d'une salle
+   * Diffuse le roster \u00E0 tous les participants JOINED d'une salle
    * 
    * BUT : Informer tous les participants actifs des changements
-   *       (quelqu'un a rejoint, quitté, refusé, etc.)
+   *       (quelqu'un a rejoint, quitt\u00E9, refus\u00E9, etc.)
    * 
    * MESSAGE : { type: "group-roster", roomId, roster }
    * 
    * IMPORTANT : 
-   * - Seuls les participants JOINED reçoivent le message
-   * - Le roster envoyé ne contient QUE les participants JOINED
-   *   (pas RINGING, LEFT, DECLINED, MISSED) pour éviter que les participants
+   * - Seuls les participants JOINED re\u00E7oivent le message
+   * - Le roster envoy\u00E9 ne contient QUE les participants JOINED
+   *   (pas RINGING, LEFT, DECLINED, MISSED) pour \u00E9viter que les participants
    *   existants ne voient l'interface de ceux qui sonnent
    * 
    * @param {string} roomId - Identifiant de la salle
@@ -863,7 +863,7 @@ class RoomManager {
     }
 
     // IMPORTANT : Filtrer le roster pour n'envoyer que les participants JOINED
-    // Cela évite que les participants existants ne voient ceux qui sonnent
+    // Cela \u00E9vite que les participants existants ne voient ceux qui sonnent
     const joinedRoster = [];
     for (const [userId, data] of room.participants.entries()) {
       if (data.state === "JOINED") {
@@ -894,14 +894,14 @@ class RoomManager {
 
   /**
    * =========================================================
-   *   VÉRIFIER LA FERMETURE DE SALLE
+   *   V\u00C9RIFIER LA FERMETURE DE SALLE
    * =========================================================
    * 
-   * Vérifie si une salle doit être fermée et la ferme si nécessaire
+   * V\u00E9rifie si une salle doit \u00EAtre ferm\u00E9e et la ferme si n\u00E9cessaire
    * 
    * CONDITION DE FERMETURE :
-   * - Pour les salles de groupe instantanés : countJoined === 0 ET countRinging === 0
-   * - Pour les salles de réunion : endsAt dépassé
+   * - Pour les salles de groupe instantan\u00E9s : countJoined === 0 ET countRinging === 0
+   * - Pour les salles de r\u00E9union : endsAt d\u00E9pass\u00E9
    * 
    * @param {string} roomId - Identifiant de la salle
    */
@@ -915,15 +915,15 @@ class RoomManager {
     const ringingCount = this.countRinging(roomId);
     const now = Date.now();
 
-    // Pour les réunions : fermer seulement si endsAt est dépassé
+    // Pour les r\u00E9unions : fermer seulement si endsAt est d\u00E9pass\u00E9
     if (room.isMeeting) {
       if (room.endsAt && now > room.endsAt) {
-        this.closeRoom(roomId, "Durée de réunion expirée");
+        this.closeRoom(roomId, "Dur\u00E9e de r\u00E9union expir\u00E9e");
       }
       return;
     }
 
-    // Pour les groupes instantanés : fermer si vide
+    // Pour les groupes instantan\u00E9s : fermer si vide
     if (joinedCount === 0 && ringingCount === 0) {
       this.closeRoom(roomId, "Plus aucun participant");
     }
@@ -940,7 +940,7 @@ class RoomManager {
    * - Annule tous les timers d'invitation
    * - Notifie tous les participants (y compris LEFT, DECLINED, MISSED)
    * - Supprime la salle de la Map globale
-   * - Notifie le MeetingManager si c'est une salle de réunion
+   * - Notifie le MeetingManager si c'est une salle de r\u00E9union
    *
    * MESSAGE : { type: "group-ended", roomId, reason }
    *
@@ -953,7 +953,7 @@ class RoomManager {
       return;
     }
 
-    console.log(`🗑️ Fermeture de la salle ${roomId} : ${reason}`);
+    console.log(`\uD83D\uDDD1\uFE0F Fermeture de la salle ${roomId} : ${reason}`);
 
     // Annuler tous les timers d'invitation en cours
     for (const participant of room.participants.values()) {
@@ -979,7 +979,7 @@ class RoomManager {
     // Supprimer la salle de la Map globale
     this.rooms.delete(roomId);
 
-    // Notifier le MeetingManager si c'est une salle de réunion
+    // Notifier le MeetingManager si c'est une salle de r\u00E9union
     if (typeof meetingManager !== 'undefined') {
       meetingManager.markEndedByRoom(roomId);
     }
@@ -987,22 +987,22 @@ class RoomManager {
 
   /**
    * =========================================================
-   *   CRÉER UNE SALLE DE RÉUNION (VIDE)
+   *   CR\u00C9ER UNE SALLE DE R\u00C9UNION (VIDE)
    * =========================================================
    * 
-   * Crée une salle vide pour une réunion planifiée
+   * Cr\u00E9e une salle vide pour une r\u00E9union planifi\u00E9e
    * 
-   * @param {string} meetingId - ID de la réunion
+   * @param {string} meetingId - ID de la r\u00E9union
    * @param {boolean} isVideo - Type d'appel
    * @param {number} endsAt - Timestamp de fin
-   * @returns {object} La salle créée
+   * @returns {object} La salle cr\u00E9\u00E9e
    */
   createMeetingRoom(meetingId, isVideo, endsAt) {
     const roomId = `room_meeting_${meetingId}`;
     
     const room = {
       roomId,
-      creatorId: null, // Pas de créateur pour les réunions
+      creatorId: null, // Pas de cr\u00E9ateur pour les r\u00E9unions
       isVideo,
       isMeeting: true,
       createdAt: Date.now(),
@@ -1011,23 +1011,23 @@ class RoomManager {
     };
     
     this.rooms.set(roomId, room);
-    console.log(`🏠 Salle de réunion créée : ${roomId} (fin à ${new Date(endsAt).toISOString()})`);
+    console.log(`\uD83C\uDFE0 Salle de r\u00E9union cr\u00E9\u00E9e : ${roomId} (fin \u00E0 ${new Date(endsAt).toISOString()})`);
     return room;
   }
 
   /**
    * =========================================================
-   *   VÉRIFIER SI UTILISATEUR OCCUPÉ
+   *   V\u00C9RIFIER SI UTILISATEUR OCCUP\u00C9
    * =========================================================
    * 
-   * Vérifie si un utilisateur est activement dans une salle
+   * V\u00E9rifie si un utilisateur est activement dans une salle
    * 
    * CONDITIONS :
    * - Retourne true si l'utilisateur est JOINED ou RINGING dans une salle
    * - LEFT / DECLINED / MISSED ne bloquent pas les nouvelles invitations
    * 
-   * UTILISATION : Empêcher un utilisateur d'être invité à une autre salle
-   *             alors qu'il est déjà occupé
+   * UTILISATION : Emp\u00EAcher un utilisateur d'\u00EAtre invit\u00E9 \u00E0 une autre salle
+   *             alors qu'il est d\u00E9j\u00E0 occup\u00E9
    * 
   */
   // A deliberate meeting join moves the user out of any previous call room.
@@ -1058,10 +1058,10 @@ class RoomManager {
 
   /**
    * =========================================================
-   *   VÉRIFIER SI UTILISATEUR DANS SALLE SPÉCIFIQUE
+   *   V\u00C9RIFIER SI UTILISATEUR DANS SALLE SP\u00C9CIFIQUE
    * =========================================================
    * 
-   * Vérifie si un utilisateur est dans une salle spécifique avec un état JOINED
+   * V\u00E9rifie si un utilisateur est dans une salle sp\u00E9cifique avec un \u00E9tat JOINED
    * 
    * @param {string} roomId - Identifiant de la salle
    * @param {string} userId - Identifiant de l'utilisateur
@@ -1078,12 +1078,12 @@ class RoomManager {
 
   /**
    * =========================================================
-   *   RÉCUPÉRER LES SALLES D'UN UTILISATEUR
+   *   R\u00C9CUP\u00C9RER LES SALLES D'UN UTILISATEUR
    * =========================================================
    * 
-   * Récupère toutes les salles dans lesquelles un utilisateur participe
+   * R\u00E9cup\u00E8re toutes les salles dans lesquelles un utilisateur participe
    * 
-   * UTILISATION : Pour quitter toutes les salles lors d'une déconnexion
+   * UTILISATION : Pour quitter toutes les salles lors d'une d\u00E9connexion
    * 
    * @param {string} userId - Identifiant de l'utilisateur
    * @returns {Array<string>} Liste des roomId des salles de l'utilisateur
@@ -1103,25 +1103,25 @@ class RoomManager {
    *   MARQUER UTILISATEUR PARTI TOUTES LES SALLES
    * =========================================================
    * 
-   * Marque un utilisateur comme LEFT dans toutes ses salles AVEC un délai de grâce
+   * Marque un utilisateur comme LEFT dans toutes ses salles AVEC un d\u00E9lai de gr\u00E2ce
    * 
-   * UTILISATION : Appelé automatiquement lors d'une déconnexion WebSocket
-   *             pour nettoyer proprement l'état de l'utilisateur
+   * UTILISATION : Appel\u00E9 automatiquement lors d'une d\u00E9connexion WebSocket
+   *             pour nettoyer proprement l'\u00E9tat de l'utilisateur
    * 
    * @param {string} userId - Identifiant de l'utilisateur
    */
   markLeftInAllRooms(userId) {
     const userRooms = this.getUserRooms(userId);
     
-    // Annuler le timer de grâce existant si présent
+    // Annuler le timer de gr\u00E2ce existant si pr\u00E9sent
     const existingTimer = this.disconnectGraceTimers.get(userId);
     if (existingTimer) {
       clearTimeout(existingTimer);
     }
     
-    // Démarrer un nouveau timer de grâce
+    // D\u00E9marrer un nouveau timer de gr\u00E2ce
     const graceTimer = setTimeout(() => {
-      console.log(`⏰ Délai de grâce expiré pour ${userId}, marquage LEFT dans toutes les salles`);
+      console.log(`\u23F0 D\u00E9lai de gr\u00E2ce expir\u00E9 pour ${userId}, marquage LEFT dans toutes les salles`);
       for (const roomId of userRooms) {
         this.leave(roomId, userId);
       }
@@ -1129,15 +1129,15 @@ class RoomManager {
     }, this.DISCONNECT_GRACE_MS);
     
     this.disconnectGraceTimers.set(userId, graceTimer);
-    console.log(`⏰ Délai de grâce de ${this.DISCONNECT_GRACE_MS / 1000}s démarré pour ${userId}`);
+    console.log(`\u23F0 D\u00E9lai de gr\u00E2ce de ${this.DISCONNECT_GRACE_MS / 1000}s d\u00E9marr\u00E9 pour ${userId}`);
   }
 
   /**
    * =========================================================
-   *   ANNULER LE DÉLAI DE GRÂCE
+   *   ANNULER LE D\u00C9LAI DE GR\u00C2CE
    * =========================================================
    * 
-   * Annule le timer de grâce si l'utilisateur se reconnecte
+   * Annule le timer de gr\u00E2ce si l'utilisateur se reconnecte
    * 
    * @param {string} userId - Identifiant de l'utilisateur
    */
@@ -1146,48 +1146,48 @@ class RoomManager {
     if (timer) {
       clearTimeout(timer);
       this.disconnectGraceTimers.delete(userId);
-      console.log(`✅ Délai de grâce annulé pour ${userId} (reconnexion)`);
+      console.log(`\u2705 D\u00E9lai de gr\u00E2ce annul\u00E9 pour ${userId} (reconnexion)`);
     }
   }
 }
 
 // =========================================================
-// RÉUNIONS PLANIFIÉES — MeetingManager
+// R\u00C9UNIONS PLANIFI\u00C9ES \u2014 MeetingManager
 // =========================================================
 /**
  * =========================================================
- *   GESTION DES RÉUNIONS PLANIFIÉES - SERVEUR
+ *   GESTION DES R\u00C9UNIONS PLANIFI\u00C9ES - SERVEUR
  * =========================================================
  *
- * Classe MeetingManager : Gère les réunions planifiées (type Google Meet)
+ * Classe MeetingManager : G\u00E8re les r\u00E9unions planifi\u00E9es (type Google Meet)
  *
  * ARCHITECTURE :
- * - Les réunions sont persistées dans Firebase Firestore (collection "meetings")
- * - À l'heure programmée, la réunion ouvre une salle live via RoomManager
+ * - Les r\u00E9unions sont persist\u00E9es dans Firebase Firestore (collection "meetings")
+ * - \u00C0 l'heure programm\u00E9e, la r\u00E9union ouvre une salle live via RoomManager
  * - Les participants rejoignent via un code court unique (ex: ABC-123-XYZ)
  *
- * ÉTATS D'UNE RÉUNION :
- * - scheduled : Réunion programmée, pas encore commencée
- * - live : Réunion en cours (salle live ouverte)
- * - ended : Réunion terminée (tous partis ou time-out)
- * - cancelled : Réunion annulée par l'hôte
+ * \u00C9TATS D'UNE R\u00C9UNION :
+ * - scheduled : R\u00E9union programm\u00E9e, pas encore commenc\u00E9e
+ * - live : R\u00E9union en cours (salle live ouverte)
+ * - ended : R\u00E9union termin\u00E9e (tous partis ou time-out)
+ * - cancelled : R\u00E9union annul\u00E9e par l'h\u00F4te
  *
- * RÈGLES MÉTIER :
- * - Fenêtre d'accès : 15 minutes avant scheduledAt jusqu'à endsAt
- * - Host = créateur (seul peut annuler)
- * - Code unique non devinable (9 caractères alphanumériques)
- * - MAX participants = 6 (aligné sur CallManager.GROUP_MAX_PARTICIPANTS, mesh WebRTC)
- * - Transition scheduled→live automatique à l'heure ou premier join
+ * R\u00C8GLES M\u00C9TIER :
+ * - Fen\u00EAtre d'acc\u00E8s : 15 minutes avant scheduledAt jusqu'\u00E0 endsAt
+ * - Host = cr\u00E9ateur (seul peut annuler)
+ * - Code unique non devinable (9 caract\u00E8res alphanum\u00E9riques)
+ * - MAX participants = 6 (align\u00E9 sur CallManager.GROUP_MAX_PARTICIPANTS, mesh WebRTC)
+ * - Transition scheduled\u2192live automatique \u00E0 l'heure ou premier join
  */
 class MeetingManager {
   constructor() {
-    // Fenêtre d'accès avant l'heure programmée (15 minutes)
+    // Fen\u00EAtre d'acc\u00E8s avant l'heure programm\u00E9e (15 minutes)
     this.ACCESS_WINDOW_BEFORE_MS = 15 * 60 * 1000;
 
-    // Code unique déjà utilisés (éviter collisions)
+    // Code unique d\u00E9j\u00E0 utilis\u00E9s (\u00E9viter collisions)
     this.usedCodes = new Set();
 
-    // Map en RAM pour les timers de transition scheduled→live
+    // Map en RAM pour les timers de transition scheduled\u2192live
     this.scheduleTimers = new Map();
   }
 
@@ -1206,23 +1206,23 @@ class MeetingManager {
 
   /**
    * =========================================================
-   *   GÉNÉRER UN CODE COURT UNIQUE
+   *   G\u00C9N\u00C9RER UN CODE COURT UNIQUE
    * =========================================================
    *
-   * Génère un code court de 9 caractères (format: XXX-XXX-XXX)
-   * Utilise crypto.randomBytes (cryptographiquement sécurisé)
-   * Caractères sans ambiguïté : pas de 0/O/1/I
+   * G\u00E9n\u00E8re un code court de 9 caract\u00E8res (format: XXX-XXX-XXX)
+   * Utilise crypto.randomBytes (cryptographiquement s\u00E9curis\u00E9)
+   * Caract\u00E8res sans ambigu\u00EFt\u00E9 : pas de 0/O/1/I
    *
    * @returns {string} Code unique (ex: "ABC-123-XYZ")
    */
   _generateCode() {
-    const chars = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"; // 32 caractères, sans 0/O/1/I
+    const chars = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ"; // 32 caract\u00E8res, sans 0/O/1/I
     let code;
     let attempts = 0;
     const maxAttempts = 100;
 
     do {
-      // 9 octets aléatoires cryptographiquement sûrs : 1 octet par caractère
+      // 9 octets al\u00E9atoires cryptographiquement s\u00FBrs : 1 octet par caract\u00E8re
       const bytes = crypto.randomBytes(9);
       const parts = [];
       for (let i = 0; i < 3; i++) {
@@ -1236,54 +1236,54 @@ class MeetingManager {
       code = parts.join("-");
       attempts++;
       
-      // Vérifier dans le set local (optimisation)
+      // V\u00E9rifier dans le set local (optimisation)
       if (!this.usedCodes.has(code)) {
         this.usedCodes.add(code);
         return code;
       }
     } while (attempts < maxAttempts);
 
-    throw new Error("Impossible de générer un code unique après 100 tentatives");
+    throw new Error("Impossible de g\u00E9n\u00E9rer un code unique apr\u00E8s 100 tentatives");
   }
 
   /**
    * =========================================================
-   *   CRÉER UNE RÉUNION
+   *   CR\u00C9ER UNE R\u00C9UNION
    * =========================================================
    *
-   * Crée une nouvelle réunion planifiée et la persiste dans Firestore
+   * Cr\u00E9e une nouvelle r\u00E9union planifi\u00E9e et la persiste dans Firestore
    *
-   * @param {object} params - Paramètres de la réunion
-   * @param {string} params.title - Titre de la réunion
-   * @param {number} params.scheduledAt - Timestamp de l'heure programmée
-   * @param {number} params.durationMin - Durée en minutes
-   * @param {boolean} params.isVideo - true = vidéo, false = audio
-   * @param {string} params.createdBy - ID du créateur (host)
-   * @param {Array<string>} params.participants - Liste des participants invités
-   * @returns {Promise<object>} Réunion créée avec meetingId, code, link
+   * @param {object} params - Param\u00E8tres de la r\u00E9union
+   * @param {string} params.title - Titre de la r\u00E9union
+   * @param {number} params.scheduledAt - Timestamp de l'heure programm\u00E9e
+   * @param {number} params.durationMin - Dur\u00E9e en minutes
+   * @param {boolean} params.isVideo - true = vid\u00E9o, false = audio
+   * @param {string} params.createdBy - ID du cr\u00E9ateur (host)
+   * @param {Array<string>} params.participants - Liste des participants invit\u00E9s
+   * @returns {Promise<object>} R\u00E9union cr\u00E9\u00E9e avec meetingId, code, link
    */
-  async create({ title, description, scheduledAt, durationMin, isVideo, createdBy, participants, accessPolicy }) {
-    // Validation des paramètres
+  async create({ title, description, scheduledAt, durationMin, isVideo, createdBy, participants, accessPolicy, isInstant }) {
+    // Validation des param\u00E8tres
     if (!title || title.trim().length === 0) {
       return { success: false, reason: "Le titre est requis" };
     }
 
     if (title.length > 100) {
-      return { success: false, reason: "Le titre ne peut pas dépasser 100 caractères" };
+      return { success: false, reason: "Le titre ne peut pas d\u00E9passer 100 caract\u00E8res" };
     }
 
     if (description && description.length > 500) {
-      return { success: false, reason: "La description ne peut pas dépasser 500 caractères" };
+      return { success: false, reason: "La description ne peut pas d\u00E9passer 500 caract\u00E8res" };
     }
 
-    // Validation de la date: doit être dans le futur OU dans les 5 dernières secondes (réunion immédiate)
+    // Validation de la date: doit \u00EAtre dans le futur OU dans les 5 derni\u00E8res secondes (r\u00E9union imm\u00E9diate)
     const now = Date.now();
     if (!scheduledAt || (scheduledAt <= now - 5000 && scheduledAt < now + 60000)) {
-      return { success: false, reason: "L'heure doit être dans le futur (au moins 1 minute)" };
+      return { success: false, reason: "L'heure doit \u00EAtre dans le futur (au moins 1 minute)" };
     }
 
     if (!durationMin || durationMin < 15 || durationMin > 480) {
-      return { success: false, reason: "La durée doit être entre 15 et 480 minutes" };
+      return { success: false, reason: "La dur\u00E9e doit \u00EAtre entre 15 et 480 minutes" };
     }
 
     if (participants && (!Array.isArray(participants) || participants.length > 14)) {
@@ -1310,8 +1310,12 @@ class MeetingManager {
       roomId: null,
       waitingUsers: [],
       accessPolicy: accessPolicy || "direct", // "direct" ou "approval"
-      pendingRequests: [], // Demandes d'accès en attente
-      approvedUsers: [], // Users déjà approuvés (reconnexion)
+      // Reunion instantanee : scheduledAt ne constitue PAS une heure d'ouverture
+      // decidee par l'hote. Les invites approuves attendent le demarrage de
+      // l'hote au lieu d'ouvrir eux-memes la salle live a scheduledAt.
+      isInstant: !!isInstant,
+      pendingRequests: [], // Demandes d'acc\u00E8s en attente
+      approvedUsers: [], // Users d\u00E9j\u00E0 approuv\u00E9s (reconnexion)
       createdAt: Date.now(),
       link,
       success: true,
@@ -1323,7 +1327,7 @@ class MeetingManager {
     // Programmer les notifications de rappel
     this._scheduleMeetingNotifications(meetingId, scheduledAt, participants || []);
 
-    console.log(`📅 Réunion créée: ${meetingId} avec code ${code}`);
+    console.log(`\uD83D\uDCC5 R\u00E9union cr\u00E9\u00E9e: ${meetingId} avec code ${code}`);
 
     return meeting;
   }
@@ -1357,7 +1361,7 @@ class MeetingManager {
             if (user?.pushToken) {
               await envoyerNotificationPush(
                 user.pushToken,
-                "Rappel de réunion",
+                "Rappel de r\u00E9union",
                 `${meeting.title} commence dans 10 minutes`,
                 meeting.code,
                 null,
@@ -1369,12 +1373,12 @@ class MeetingManager {
           }
         }
         } catch (error) {
-          console.error(`❌ Erreur notification rappel ${meetingId} :`, error);
+          console.error(`\u274C Erreur notification rappel ${meetingId} :`, error);
         }
       }, reminderTime - now);
     }
     
-    // Notification "commence maintenant" à l'heure H
+    // Notification "commence maintenant" \u00E0 l'heure H
     if (scheduledAt > now) {
       safeSetTimeout(async () => {
         try {
@@ -1393,7 +1397,7 @@ class MeetingManager {
             if (user?.pushToken) {
               await envoyerNotificationPush(
                 user.pushToken,
-                "Réunion en cours",
+                "R\u00E9union en cours",
                 `${meeting.title} commence maintenant`,
                 meeting.code,
                 null,
@@ -1405,7 +1409,7 @@ class MeetingManager {
           }
         }
         } catch (error) {
-          console.error(`❌ Erreur notification démarrage ${meetingId} :`, error);
+          console.error(`\u274C Erreur notification d\u00E9marrage ${meetingId} :`, error);
         }
       }, scheduledAt - now);
     }
@@ -1413,7 +1417,7 @@ class MeetingManager {
 
   /**
    * =========================================================
-   *   ENVOYER MEETING-ENDED À TOUS LES PARTICIPANTS
+   *   ENVOYER MEETING-ENDED \u00C0 TOUS LES PARTICIPANTS
    * =========================================================
    */
   async _sendMeetingEnded(meetingId, reason) {
@@ -1427,7 +1431,7 @@ class MeetingManager {
       reason,
     };
     
-    // Envoyer à tous les participants enregistrés
+    // Envoyer \u00E0 tous les participants enregistr\u00E9s
     for (const userId of meeting.participants) {
       const user = users.get(userId);
       if (user?.ws && user.ws.readyState === WebSocket.OPEN) {
@@ -1438,11 +1442,11 @@ class MeetingManager {
 
   /**
    * =========================================================
-   *   RÉCUPÉRER UNE RÉUNION PAR CODE
+   *   R\u00C9CUP\u00C9RER UNE R\u00C9UNION PAR CODE
    * =========================================================
    *
-   * @param {string} code - Code de la réunion (normalisé : majuscules, sans tirets)
-   * @returns {Promise<object|null>} Réunion ou null si introuvable
+   * @param {string} code - Code de la r\u00E9union (normalis\u00E9 : majuscules, sans tirets)
+   * @returns {Promise<object|null>} R\u00E9union ou null si introuvable
    */
   async getByCode(code) {
     const normalizedCode = this.normalizeCode(code);
@@ -1454,8 +1458,8 @@ class MeetingManager {
       code ? String(code).trim().toUpperCase() : "",
     ].filter(Boolean))];
 
-    // Utiliser une requête where pour optimiser (nécessite un index Firestore sur 'code')
-    // Fallback: si la requête échoue, utiliser la méthode get() complète
+    // Utiliser une requ\u00EAte where pour optimiser (n\u00E9cessite un index Firestore sur 'code')
+    // Fallback: si la requ\u00EAte \u00E9choue, utiliser la m\u00E9thode get() compl\u00E8te
     try {
       for (const candidate of candidateCodes) {
         const snapshot = await db.collection("meetings").where("code", "==", candidate).limit(1).get();
@@ -1465,7 +1469,7 @@ class MeetingManager {
         }
       }
     } catch (error) {
-      console.warn("⚠️ Index Firestore sur 'code' manquant, utilisation du fallback");
+      console.warn("\u26A0\uFE0F Index Firestore sur 'code' manquant, utilisation du fallback");
     }
 
     try {
@@ -1479,16 +1483,16 @@ class MeetingManager {
         return { id: doc.id, ...doc.data() };
       }
     } catch (error) {
-      console.error("❌ Erreur fallback getByCode:", error);
+      console.error("\u274C Erreur fallback getByCode:", error);
     }
 
     return null;
   }
 
   async _addWaitingUser(meetingId, userId) {
-    // arrayUnion : atomique — deux arrivées simultanées ne s'écrasent plus
-    // (précédemment read-modify-write → lost update, un utilisateur pouvait
-    // disparaître de la liste et ne jamais être intégré à la salle live).
+    // arrayUnion : atomique \u2014 deux arriv\u00E9es simultan\u00E9es ne s'\u00E9crasent plus
+    // (pr\u00E9c\u00E9demment read-modify-write \u2192 lost update, un utilisateur pouvait
+    // dispara\u00EEtre de la liste et ne jamais \u00EAtre int\u00E9gr\u00E9 \u00E0 la salle live).
     await db.collection("meetings").doc(meetingId).update({
       waitingUsers: FieldValue.arrayUnion(userId),
     });
@@ -1507,7 +1511,7 @@ class MeetingManager {
     const current = meetingDoc.data();
     const pendingRequests = Array.isArray(current.pendingRequests) ? current.pendingRequests.filter(Boolean) : [];
 
-    // Vérifier si déjà en attente (la liste contient des objets, impossible avec arrayUnion)
+    // V\u00E9rifier si d\u00E9j\u00E0 en attente (la liste contient des objets, impossible avec arrayUnion)
     if (pendingRequests.some(req => req.userId === userId)) {
       return;
     }
@@ -1545,35 +1549,35 @@ class MeetingManager {
         title,
         displayName,
       }));
-      console.log(`📅 Notification de demande d'accès envoyée à l'hôte ${hostId}`);
+      console.log(`\uD83D\uDCC5 Notification de demande d'acc\u00E8s envoy\u00E9e \u00E0 l'h\u00F4te ${hostId}`);
     }
-    // NOTIFICATION PUSH ANDROID : l'hôte n'est peut-être PAS connecté (pas
-    // encore démarré la réunion, app fermée) — sinon la demande restait
-    // invisible jusqu'à sa connexion. Best-effort, jamais bloquant.
+    // NOTIFICATION PUSH ANDROID : l'h\u00F4te n'est peut-\u00EAtre PAS connect\u00E9 (pas
+    // encore d\u00E9marr\u00E9 la r\u00E9union, app ferm\u00E9e) \u2014 sinon la demande restait
+    // invisible jusqu'\u00E0 sa connexion. Best-effort, jamais bloquant.
     try {
       if (hostUser?.pushToken) {
         await envoyerNotificationPush(
           hostUser.pushToken,
-          "Demande d'accès à la réunion",
-          `${displayName} demande à rejoindre « ${title || "Réunion"} »`,
+          "Demande d'acc\u00E8s \u00E0 la r\u00E9union",
+          `${displayName} demande \u00E0 rejoindre \u00AB ${title || "R\u00E9union"} \u00BB`,
           null,
           null,
           false,
           null,
           "meeting-pending-request",
         );
-        console.log(`📅 Push demande d'accès envoyé à l'hôte ${hostId}`);
+        console.log(`\uD83D\uDCC5 Push demande d'acc\u00E8s envoy\u00E9 \u00E0 l'h\u00F4te ${hostId}`);
       }
     } catch (error) {
-      console.warn("⚠️ Push demande d'accès impossible :", error.message);
+      console.warn("\u26A0\uFE0F Push demande d'acc\u00E8s impossible :", error.message);
     }
   }
 
   /**
-   * RATTRAPAGE : renvoyer à l'hôte TOUTES les demandes stockées dans
-   * Firestore (pendingRequests). L'hôte peut se connecter ou démarrer la
-   * réunion longtemps après les demandes : elles ne doivent jamais être
-   * perdues. Appelé quand l'hôte rejoint sa réunion / force-start /
+   * RATTRAPAGE : renvoyer \u00E0 l'h\u00F4te TOUTES les demandes stock\u00E9es dans
+   * Firestore (pendingRequests). L'h\u00F4te peut se connecter ou d\u00E9marrer la
+   * r\u00E9union longtemps apr\u00E8s les demandes : elles ne doivent jamais \u00EAtre
+   * perdues. Appel\u00E9 quand l'h\u00F4te rejoint sa r\u00E9union / force-start /
    * arrive en salle d'attente.
    */
   async _deliverPendingRequestsToHost(ws, meetingId) {
@@ -1582,7 +1586,7 @@ class MeetingManager {
       const doc = await db.collection("meetings").doc(meetingId).get();
       if (!doc.exists) return;
       const meetingData = doc.data();
-      if (meetingData.createdBy !== ws.userId) return; // hôte uniquement
+      if (meetingData.createdBy !== ws.userId) return; // h\u00F4te uniquement
       const pendingRequests = Array.isArray(meetingData.pendingRequests)
         ? meetingData.pendingRequests.filter(Boolean)
         : [];
@@ -1590,23 +1594,23 @@ class MeetingManager {
       ws.send(JSON.stringify({
         type: "meeting-pending-requests",
         meetingId,
-        title: meetingData.title || "Réunion",
+        title: meetingData.title || "R\u00E9union",
         requests: pendingRequests.map((req) => ({
           userId: req.userId,
           requestedAt: req.requestedAt || null,
           displayName: typeof getUserDisplayName === "function" ? getUserDisplayName(req.userId) : req.userId,
         })),
       }));
-      console.log(`📅 Rattrapage : ${pendingRequests.length} demande(s) en attente renvoyée(s) à l'hôte`);
+      console.log(`\uD83D\uDCC5 Rattrapage : ${pendingRequests.length} demande(s) en attente renvoy\u00E9e(s) \u00E0 l'h\u00F4te`);
     } catch (error) {
-      console.warn("⚠️ Rattrapage demandes en attente impossible :", error.message);
+      console.warn("\u26A0\uFE0F Rattrapage demandes en attente impossible :", error.message);
     }
   }
 
   async _notifyWaitingUsersStarted(meetingId, roomId, title, isVideo, excludeUserId = null, waitingUsersParam = null) {
     const room = roomManager.rooms.get(roomId);
 
-    // Utiliser la liste passée en paramètre si disponible, sinon la lire depuis Firestore
+    // Utiliser la liste pass\u00E9e en param\u00E8tre si disponible, sinon la lire depuis Firestore
     let waitingUsers = waitingUsersParam;
     if (!waitingUsers) {
       const meetingDoc = await db.collection("meetings").doc(meetingId).get();
@@ -1616,19 +1620,19 @@ class MeetingManager {
       waitingUsers = Array.isArray(meeting.waitingUsers) ? meeting.waitingUsers.filter(Boolean) : [];
     }
 
-    // Lire la politique d'accès
+    // Lire la politique d'acc\u00E8s
     const meetingSnap = await db.collection("meetings").doc(meetingId).get();
     const meetingData = meetingSnap.exists ? meetingSnap.data() : {};
     const needsApproval = meetingData.accessPolicy === "approval";
 
-    // Préparer la map des notifications pour Firestore
+    // Pr\u00E9parer la map des notifications pour Firestore
     const notifiedUsers = {};
     for (const waitingUserId of waitingUsers) {
       if (excludeUserId && waitingUserId === excludeUserId) continue;
 
-      // Mode approbation : les invités NON approuvés ne sont PAS auto-join —
-      // on demande l'accord de l'hôte. Ceux DÉJÀ approuvés (ex: acceptés avant
-      // le démarrage pendant qu'ils patientaient en salle d'attente) rejoignent
+      // Mode approbation : les invit\u00E9s NON approuv\u00E9s ne sont PAS auto-join \u2014
+      // on demande l'accord de l'h\u00F4te. Ceux D\u00C9J\u00C0 approuv\u00E9s (ex: accept\u00E9s avant
+      // le d\u00E9marrage pendant qu'ils patientaient en salle d'attente) rejoignent
       // directement la salle live, sans nouvelle demande ni notification.
       const approvedUsersNow = Array.isArray(meetingData.approvedUsers) ? meetingData.approvedUsers.filter(Boolean) : [];
       if (needsApproval && !approvedUsersNow.includes(waitingUserId)) {
@@ -1639,14 +1643,14 @@ class MeetingManager {
           user.ws.send(JSON.stringify({
             type: "meeting-pending-approval",
             meetingId,
-            reason: "En attente d'approbation de l'hôte",
+            reason: "En attente d'approbation de l'h\u00F4te",
           }));
         }
         notifiedUsers[waitingUserId] = true;
         continue;
       }
 
-      // Mode direct : rejoindre immédiatement la salle live
+      // Mode direct : rejoindre imm\u00E9diatement la salle live
       if (room) {
         // Leave this meeting's waiting room before adding the participant live.
         const waitingRoomId = `room_waiting_${meetingId}`;
@@ -1655,9 +1659,9 @@ class MeetingManager {
           roomManager.leave(waitingRoomId, waitingUserId);
         }
         roomManager.join(roomId, waitingUserId);
-        // Vérifier le résultat réel du join : sans cela, un utilisateur occupé
-        // ou une salle pleine recevait meeting-joined sans être dans la salle
-        // (écran "Connexion..." figé).
+        // V\u00E9rifier le r\u00E9sultat r\u00E9el du join : sans cela, un utilisateur occup\u00E9
+        // ou une salle pleine recevait meeting-joined sans \u00EAtre dans la salle
+        // (\u00E9cran "Connexion..." fig\u00E9).
         if (!room.participants.has(waitingUserId)) {
           notifiedUsers[waitingUserId] = false;
           continue;
@@ -1683,7 +1687,7 @@ class MeetingManager {
       }
     }
 
-    // Mettre à jour Firestore avec le statut de notification
+    // Mettre \u00E0 jour Firestore avec le statut de notification
     await db.collection("meetings").doc(meetingId).update({
       waitingUsers: [],
       notifiedUsers: notifiedUsers,
@@ -1691,7 +1695,7 @@ class MeetingManager {
       status: "live"
     });
 
-    // Ne vider waitingUsers que si on ne l'a pas déjà fait dans forceStart
+    // Ne vider waitingUsers que si on ne l'a pas d\u00E9j\u00E0 fait dans forceStart
     if (!waitingUsersParam) {
       await db.collection("meetings").doc(meetingId).update({ waitingUsers: [] });
     }
@@ -1699,17 +1703,17 @@ class MeetingManager {
 
   /**
    * =========================================================
-   *   DÉMARRER FORCÉMENT UNE RÉUNION (CRÉATEUR)
+   *   D\u00C9MARRER FORC\u00C9MENT UNE R\u00C9UNION (CR\u00C9ATEUR)
    * =========================================================
    *
-   * Permet au créateur de démarrer la réunion avant l'heure programmée
+   * Permet au cr\u00E9ateur de d\u00E9marrer la r\u00E9union avant l'heure programm\u00E9e
    * (comme Google Meet)
    *
    * IMPORTANT : Recalculate endsAt = now + duration (Google Meet behaviour)
    *
-   * @param {string} code - Code de la réunion
-   * @param {string} userId - ID du créateur
-   * @returns {Promise<object>} Résultat
+   * @param {string} code - Code de la r\u00E9union
+   * @param {string} userId - ID du cr\u00E9ateur
+   * @returns {Promise<object>} R\u00E9sultat
    */
   async forceStart(code, userId) {
     const meeting = await this.getByCode(code);
@@ -1719,19 +1723,19 @@ class MeetingManager {
     }
 
     if (meeting.createdBy !== userId) {
-      return { success: false, reason: "Non autorisé" };
+      return { success: false, reason: "Non autoris\u00E9" };
     }
 
     if (meeting.status === "cancelled") {
-      return { success: false, reason: "Réunion annulée" };
+      return { success: false, reason: "R\u00E9union annul\u00E9e" };
     }
 
     if (meeting.status === "ended") {
-      return { success: false, reason: "Réunion terminée" };
+      return { success: false, reason: "R\u00E9union termin\u00E9e" };
     }
 
     if (meeting.status === "live" && meeting.roomId) {
-      // Déjà live, retourner la salle existante
+      // D\u00E9j\u00E0 live, retourner la salle existante
       return {
         success: true,
         meetingId: meeting.id,
@@ -1744,7 +1748,7 @@ class MeetingManager {
       };
     }
 
-    // Recalculer endsAt = maintenant + durée (comportement Google Meet)
+    // Recalculer endsAt = maintenant + dur\u00E9e (comportement Google Meet)
     const newEndsAt = Date.now() + (meeting.durationMin * 60 * 1000);
 
     // Sauvegarder la liste des utilisateurs en attente AVANT de la vider
@@ -1752,14 +1756,14 @@ class MeetingManager {
     const currentMeeting = meetingDoc.data();
     const waitingUsers = Array.isArray(currentMeeting.waitingUsers) ? currentMeeting.waitingUsers.filter(Boolean) : [];
 
-    // Créer la salle live immédiatement comme une vraie salle de réunion vide,
-    // puis ajouter explicitement l'hôte pour éviter le cas où la réunion est créée
-    // sans participant malgré des personnes déjà en attente.
+    // Cr\u00E9er la salle live imm\u00E9diatement comme une vraie salle de r\u00E9union vide,
+    // puis ajouter explicitement l'h\u00F4te pour \u00E9viter le cas o\u00F9 la r\u00E9union est cr\u00E9\u00E9e
+    // sans participant malgr\u00E9 des personnes d\u00E9j\u00E0 en attente.
     const room = roomManager.createMeetingRoom(meeting.id, meeting.isVideo, newEndsAt);
     roomManager.leaveUserFromOtherRooms(userId, room.roomId);
     roomManager.join(room.roomId, userId);
 
-    // Mettre à jour Firestore avec le nouveau endsAt
+    // Mettre \u00E0 jour Firestore avec le nouveau endsAt
     await db.collection("meetings").doc(meeting.id).update({
       status: "live",
       roomId: room.roomId,
@@ -1769,16 +1773,16 @@ class MeetingManager {
 
     await this._removeWaitingUser(meeting.id, userId);
     // NOTE : notifyWaitingMusicStopped + _notifyWaitingUsersStarted +
-    // meeting-host-started sont exécutés APRÈS l'envoi de la réponse
-    // meeting-joined à l'hôte (postJoin ci-dessous) — sinon les invités
-    // basculent dans la salle live pendant que le client de l'hôte n'a pas
-    // encore de groupRoomId : ses signaux WebRTC sont jetés et il reste
-    // hors connexion (les invités, eux, se connectent entre eux).
+    // meeting-host-started sont ex\u00E9cut\u00E9s APR\u00C8S l'envoi de la r\u00E9ponse
+    // meeting-joined \u00E0 l'h\u00F4te (postJoin ci-dessous) \u2014 sinon les invit\u00E9s
+    // basculent dans la salle live pendant que le client de l'h\u00F4te n'a pas
+    // encore de groupRoomId : ses signaux WebRTC sont jet\u00E9s et il reste
+    // hors connexion (les invit\u00E9s, eux, se connectent entre eux).
 
-    console.log(`📅 Réunion ${meeting.id} démarrée manuellement (salle ${room.roomId}), fin à ${new Date(newEndsAt).toISOString()}`);
+    console.log(`\uD83D\uDCC5 R\u00E9union ${meeting.id} d\u00E9marr\u00E9e manuellement (salle ${room.roomId}), fin \u00E0 ${new Date(newEndsAt).toISOString()}`);
 
     // Le transfert des utilisateurs en attente vers la salle live n'est PAS
-    // exécuté ici : la réponse meeting-joined doit d'abord atteindre l'hôte
+    // ex\u00E9cut\u00E9 ici : la r\u00E9ponse meeting-joined doit d'abord atteindre l'h\u00F4te
     // (voir handoffWaitingUsers et le handler meeting-force-start).
     return {
       success: true,
@@ -1788,7 +1792,7 @@ class MeetingManager {
       title: meeting.title,
       code: meeting.code,
       createdBy: meeting.createdBy,
-      // Exécuté par le handler UNIQUEMENT APRÈS l'envoi de la réponse à l'hôte
+      // Ex\u00E9cut\u00E9 par le handler UNIQUEMENT APR\u00C8S l'envoi de la r\u00E9ponse \u00E0 l'h\u00F4te
       postJoin: {
         meetingId: meeting.id,
         roomId: room.roomId,
@@ -1805,28 +1809,28 @@ class MeetingManager {
    *   TRANSFERT DE LA SALLE D'ATTENTE VERS LA SALLE LIVE
    * =========================================================
    *
-   * À appeler UNIQUEMENT APRÈS que la réponse meeting-joined a été envoyée
-   * à l'hôte (ordre critique) : sinon les invités basculent dans la salle
-   * live et démarrent leur maillage WebRTC pendant que le client de l'hôte
-   * n'a pas encore de groupRoomId — ses signaux sont jetés et il reste
-   * hors connexion (les invités, eux, se connectent entre eux).
+   * \u00C0 appeler UNIQUEMENT APR\u00C8S que la r\u00E9ponse meeting-joined a \u00E9t\u00E9 envoy\u00E9e
+   * \u00E0 l'h\u00F4te (ordre critique) : sinon les invit\u00E9s basculent dans la salle
+   * live et d\u00E9marrent leur maillage WebRTC pendant que le client de l'h\u00F4te
+   * n'a pas encore de groupRoomId \u2014 ses signaux sont jet\u00E9s et il reste
+   * hors connexion (les invit\u00E9s, eux, se connectent entre eux).
    *
    * @param {object} postJoin - { meetingId, roomId, isVideo, title, accessPolicy, waitingUsers }
-   * @param {string} hostUserId - ID de l'hôte
+   * @param {string} hostUserId - ID de l'h\u00F4te
    */
   async handoffWaitingUsers(postJoin, hostUserId) {
     const { meetingId, roomId, isVideo, title, accessPolicy, waitingUsers } = postJoin;
     try {
-      // 1) Arrêter la musique d'attente chez tout le monde
+      // 1) Arr\u00EAter la musique d'attente chez tout le monde
       notifyWaitingMusicStopped(meetingId, waitingUsers, hostUserId);
 
-      // 2) Notifier et/ou intégrer les utilisateurs en attente
+      // 2) Notifier et/ou int\u00E9grer les utilisateurs en attente
       //    (mode direct: les rejoint ; mode approval: demandes en attente)
       await this._notifyWaitingUsersStarted(meetingId, roomId, title, isVideo, hostUserId, waitingUsers);
 
-      // 3) Filet de sécurité pour anciens clients : "l'hôte a démarré"
+      // 3) Filet de s\u00E9curit\u00E9 pour anciens clients : "l'h\u00F4te a d\u00E9marr\u00E9"
       if (accessPolicy !== "approval") {
-        // SFU au besoin (réunion > 6) : lire les invités prévus.
+        // SFU au besoin (r\u00E9union > 6) : lire les invit\u00E9s pr\u00E9vus.
         let sfuMeetingInfo = null;
         try {
           const sfuMeetingDoc = await db.collection("meetings").doc(meetingId).get();
@@ -1851,29 +1855,29 @@ class MeetingManager {
         }
       }
     } catch (error) {
-      console.error(`❌ Erreur transfert salle d'attente -> live (${meetingId}) :`, error);
+      console.error(`\u274C Erreur transfert salle d'attente -> live (${meetingId}) :`, error);
     }
   }
 
   /**
    * =========================================================
-   *   REJOINDRE UNE RÉUNION
+   *   REJOINDRE UNE R\u00C9UNION
    * =========================================================
    *
-   * Valide l'accès à une réunion et ouvre la salle live si nécessaire
+   * Valide l'acc\u00E8s \u00E0 une r\u00E9union et ouvre la salle live si n\u00E9cessaire
    *
    * VALIDATIONS :
-   * - La réunion doit exister
-   * - Statut doit être scheduled ou live
-   * - Doit être dans la fenêtre d'accès (15 min avant → endsAt)
+   * - La r\u00E9union doit exister
+   * - Statut doit \u00EAtre scheduled ou live
+   * - Doit \u00EAtre dans la fen\u00EAtre d'acc\u00E8s (15 min avant \u2192 endsAt)
    *
    * TRANSITION :
-   * - Si status=scheduled et dans la fenêtre → passer à live, créer salle RoomManager
-   * - Si status=live → retourner roomId existant (recréer salle si n'existe pas en RAM)
+   * - Si status=scheduled et dans la fen\u00EAtre \u2192 passer \u00E0 live, cr\u00E9er salle RoomManager
+   * - Si status=live \u2192 retourner roomId existant (recr\u00E9er salle si n'existe pas en RAM)
    *
-   * @param {string} code - Code de la réunion
+   * @param {string} code - Code de la r\u00E9union
    * @param {string} userId - ID de l'utilisateur qui rejoint
-   * @returns {Promise<object>} Résultat (waiting, joined, error)
+   * @returns {Promise<object>} R\u00E9sultat (waiting, joined, error)
    */
   async join(code, userId) {
     const normalizedCode = this.normalizeCode(code);
@@ -1884,70 +1888,70 @@ class MeetingManager {
     }
 
     if (meeting.status === "cancelled") {
-      return { success: false, reason: "Réunion annulée" };
+      return { success: false, reason: "R\u00E9union annul\u00E9e" };
     }
 
     if (meeting.status === "ended") {
-      return { success: false, reason: "Réunion terminée" };
+      return { success: false, reason: "R\u00E9union termin\u00E9e" };
     }
 
     const now = Date.now();
     const meetingStart = meeting.scheduledAt;
 
-    console.log(`📅 [MEETING] join() - code: ${code}, userId: ${userId}`);
-    console.log(`📅 [MEETING] - scheduledAt: ${new Date(meeting.scheduledAt).toISOString()}`);
-    console.log(`📅 [MEETING] - now: ${new Date(now).toISOString()}`);
-    console.log(`📅 [MEETING] - status: ${meeting.status}`);
-    console.log(`📅 [MEETING] - isCreator: ${meeting.createdBy === userId}`);
+    console.log(`\uD83D\uDCC5 [MEETING] join() - code: ${code}, userId: ${userId}`);
+    console.log(`\uD83D\uDCC5 [MEETING] - scheduledAt: ${new Date(meeting.scheduledAt).toISOString()}`);
+    console.log(`\uD83D\uDCC5 [MEETING] - now: ${new Date(now).toISOString()}`);
+    console.log(`\uD83D\uDCC5 [MEETING] - status: ${meeting.status}`);
+    console.log(`\uD83D\uDCC5 [MEETING] - isCreator: ${meeting.createdBy === userId}`);
 
     const isCreator = meeting.createdBy === userId;
     const canStartEarly = isCreator && now < meetingStart;
     const approvedUsers = Array.isArray(meeting.approvedUsers) ? meeting.approvedUsers : [];
     const isApproved = approvedUsers.includes(userId);
 
-    // Trop tard : réunion expirée
+    // Trop tard : r\u00E9union expir\u00E9e
     if (now > meeting.endsAt) {
       await this._updateStatus(meeting.id, "ended");
-      return { success: false, reason: "Réunion expirée" };
+      return { success: false, reason: "R\u00E9union expir\u00E9e" };
     }
 
     // Politique d'approbation : TOUJOURS avant la salle d'attente / join live
-    // (sauf hôte et utilisateurs déjà approuvés)
+    // (sauf h\u00F4te et utilisateurs d\u00E9j\u00E0 approuv\u00E9s)
     if (meeting.accessPolicy === "approval" && !isCreator && !isApproved) {
       await this._addPendingRequest(meeting.id, userId);
       await this._notifyHostOfPendingRequest(meeting.id, userId, meeting.createdBy, meeting.title);
-      console.log(`📅 [MEETING] - Demande d'approbation pour ${userId}`);
+      console.log(`\uD83D\uDCC5 [MEETING] - Demande d'approbation pour ${userId}`);
       return {
         success: false,
         status: "pending_approval",
-        reason: "En attente d'approbation de l'hôte",
+        reason: "En attente d'approbation de l'h\u00F4te",
         meetingId: meeting.id,
         title: meeting.title,
       };
     }
 
-    // RÉUNION DÉJÀ LIVE : rejoindre DIRECTEMENT la salle en cours, JAMAIS la
-    // salle d'attente. Cas principal : l'hôte a démarré en avance, et un
-    // participant arrive alors que l'heure programmée n'est pas encore
-    // atteinte — l'ancien code le renvoyait en salle d'attente jusqu'à
-    // scheduledAt alors que la réunion tournait déjà.
+    // R\u00C9UNION D\u00C9J\u00C0 LIVE : rejoindre DIRECTEMENT la salle en cours, JAMAIS la
+    // salle d'attente. Cas principal : l'h\u00F4te a d\u00E9marr\u00E9 en avance, et un
+    // participant arrive alors que l'heure programm\u00E9e n'est pas encore
+    // atteinte \u2014 l'ancien code le renvoyait en salle d'attente jusqu'\u00E0
+    // scheduledAt alors que la r\u00E9union tournait d\u00E9j\u00E0.
     if (meeting.status === "live" && meeting.roomId && now <= meeting.endsAt) {
       let room = roomManager.rooms.get(meeting.roomId);
       if (!room) {
-        console.log(`📅 Salle ${meeting.roomId} introuvable en RAM, recréation...`);
+        console.log(`\uD83D\uDCC5 Salle ${meeting.roomId} introuvable en RAM, recr\u00E9ation...`);
         room = roomManager.createMeetingRoom(meeting.id, meeting.isVideo, meeting.endsAt);
       }
-      // Quitter la salle d'attente éventuelle (arrivé avant l'hôte)
+      // Quitter la salle d'attente \u00E9ventuelle (arriv\u00E9 avant l'h\u00F4te)
       roomManager.leaveUserFromOtherRooms(userId, meeting.roomId);
       const joinedNow = roomManager.join(meeting.roomId, userId);
       if (!joinedNow) {
-        return { success: false, reason: "Salle pleine ou utilisateur occupé" };
+        return { success: false, reason: "Salle pleine ou utilisateur occup\u00E9" };
       }
       // Nettoyer la liste d'attente Firestore (non bloquant)
       db.collection("meetings").doc(meeting.id).update({
         waitingUsers: FieldValue.arrayRemove(userId),
-      }).catch((error) => console.warn("⚠️ Purge waitingUsers:", error.message));
-      console.log(`📅 Réunion ${meeting.id} déjà live : ${userId} rejoint directement la salle`);
+      }).catch((error) => console.warn("\u26A0\uFE0F Purge waitingUsers:", error.message));
+      console.log(`\uD83D\uDCC5 R\u00E9union ${meeting.id} d\u00E9j\u00E0 live : ${userId} rejoint directement la salle`);
       return {
         success: true,
         meetingId: meeting.id,
@@ -1959,7 +1963,7 @@ class MeetingManager {
       };
     }
 
-    // TROP TÔT (mode direct uniquement, ou déjà approuvé) : salle d'attente
+    // TROP T\u00D4T (mode direct uniquement, ou d\u00E9j\u00E0 approuv\u00E9) : salle d'attente
     if (now < meetingStart && !isCreator) {
       const waitTimeMs = meetingStart - now;
       const waitTimeMin = Math.ceil(waitTimeMs / 60000);
@@ -1970,11 +1974,12 @@ class MeetingManager {
       if (!roomManager.rooms.has(waitingRoomId)) {
         roomManager.rooms.set(waitingRoomId, { roomId: waitingRoomId, creatorId: null, isVideo: meeting.isVideo, isMeeting: true, isWaitingRoom: true, createdAt: now, endsAt: meeting.endsAt, participants: new Map() });
       }
-      console.log(`📅 [MEETING] - En attente de démarrage : ${waitTimeMin}min restantes`);
+      console.log(`\uD83D\uDCC5 [MEETING] - En attente de d\u00E9marrage : ${waitTimeMin}min restantes`);
       return {
         success: false,
         status: "waiting",
-        reason: "Réunion pas encore commencée",
+        reason: "R\u00E9union pas encore commenc\u00E9e",
+        isInstant: !!meeting.isInstant,
         waitTimeMs,
         waitTimeMin,
         scheduledAt: meeting.scheduledAt,
@@ -1992,51 +1997,51 @@ class MeetingManager {
       };
     }
 
-    // Dans la fenêtre d'accès : ouvrir ou utiliser la salle live
+    // Dans la fen\u00EAtre d'acc\u00E8s : ouvrir ou utiliser la salle live
     if (meeting.status === "scheduled") {
-      // Si le créateur démarre tôt, recalculer endsAt
+      // Si le cr\u00E9ateur d\u00E9marre t\u00F4t, recalculer endsAt
       let finalEndsAt = meeting.endsAt;
       if (canStartEarly) {
         finalEndsAt = Date.now() + (meeting.durationMin * 60 * 1000);
-        console.log(`📅 Créateur démarre tôt, endsAt recalculé à ${new Date(finalEndsAt).toISOString()}`);
+        console.log(`\uD83D\uDCC5 Cr\u00E9ateur d\u00E9marre t\u00F4t, endsAt recalcul\u00E9 \u00E0 ${new Date(finalEndsAt).toISOString()}`);
       }
 
       // Sauvegarder la liste des utilisateurs en attente AVANT de la vider
       const waitingUsers = Array.isArray(meeting.waitingUsers) ? meeting.waitingUsers.filter(Boolean) : [];
 
-      // Déterminer le roomId de manière déterministe
+      // D\u00E9terminer le roomId de mani\u00E8re d\u00E9terministe
       const roomId = `room_meeting_${meeting.id}`;
 
-      // Réservation du roomId dans Firestore via transaction
+      // R\u00E9servation du roomId dans Firestore via transaction
       const roomRef = db.collection("meetings").doc(meeting.id);
 
       let room;
       await db.runTransaction(async (transaction) => {
         const freshMeeting = await transaction.get(roomRef);
         if (!freshMeeting.exists) {
-          throw "Réunion introuvable";
+          throw "R\u00E9union introuvable";
         }
 
         const freshData = freshMeeting.data();
 
-        // Si quelqu'un d'autre a déjà créé la salle, l'utiliser
+        // Si quelqu'un d'autre a d\u00E9j\u00E0 cr\u00E9\u00E9 la salle, l'utiliser
         if (freshData.status === "live" && freshData.roomId) {
           const existingRoom = roomManager.rooms.get(freshData.roomId);
           if (existingRoom) {
             room = existingRoom;
-            console.log(`📅 Salle existante réutilisée: ${freshData.roomId}`);
+            console.log(`\uD83D\uDCC5 Salle existante r\u00E9utilis\u00E9e: ${freshData.roomId}`);
             return;
           }
         }
 
-        // Créer la salle vide pour réunion et forcer l'ajout du créateur dans la salle
-        // afin de garantir que le host voit bien la réunion ouverte et que les participants
-        // en attente soient ensuite correctement ajoutés à la salle live.
+        // Cr\u00E9er la salle vide pour r\u00E9union et forcer l'ajout du cr\u00E9ateur dans la salle
+        // afin de garantir que le host voit bien la r\u00E9union ouverte et que les participants
+        // en attente soient ensuite correctement ajout\u00E9s \u00E0 la salle live.
         room = roomManager.createMeetingRoom(meeting.id, meeting.isVideo, finalEndsAt);
         roomManager.leaveUserFromOtherRooms(userId, room.roomId);
         roomManager.join(room.roomId, userId);
 
-        // Mettre à jour Firestore dans la transaction
+        // Mettre \u00E0 jour Firestore dans la transaction
         transaction.update(roomRef, {
           status: "live",
           roomId: room.roomId,
@@ -2044,15 +2049,15 @@ class MeetingManager {
           waitingUsers: [],
         });
       }).catch((error) => {
-        console.error(`❌ Erreur transaction Firestore:`, error);
+        console.error(`\u274C Erreur transaction Firestore:`, error);
         throw error;
       });
 
       // NOTE : le transfert des utilisateurs en attente (musique stop,
-      // _notifyWaitingUsersStarted) est différé au handler via postJoin :
-      // la réponse meeting-joined doit d'abord atteindre le demandeur.
+      // _notifyWaitingUsersStarted) est diff\u00E9r\u00E9 au handler via postJoin :
+      // la r\u00E9ponse meeting-joined doit d'abord atteindre le demandeur.
       await this._removeWaitingUser(meeting.id, userId);
-      console.log(`📅 Réunion ${meeting.id} passée à live (salle ${room.roomId})`);
+      console.log(`\uD83D\uDCC5 R\u00E9union ${meeting.id} pass\u00E9e \u00E0 live (salle ${room.roomId})`);
 
       return {
         success: true,
@@ -2062,7 +2067,7 @@ class MeetingManager {
         title: meeting.title,
         code: meeting.code,
         createdBy: meeting.createdBy,
-        // Exécuté par le handler UNIQUEMENT APRÈS l'envoi de la réponse
+        // Ex\u00E9cut\u00E9 par le handler UNIQUEMENT APR\u00C8S l'envoi de la r\u00E9ponse
         postJoin: {
           meetingId: meeting.id,
           roomId: room.roomId,
@@ -2074,21 +2079,21 @@ class MeetingManager {
       };
     }
 
-    // Status déjà live : vérifier si la salle existe en RAM
+    // Status d\u00E9j\u00E0 live : v\u00E9rifier si la salle existe en RAM
     if (meeting.status === "live" && meeting.roomId) {
-      // Vérifier si endsAt est dépassé
+      // V\u00E9rifier si endsAt est d\u00E9pass\u00E9
       if (now > meeting.endsAt) {
         await this._updateStatus(meeting.id, "ended");
-        return { success: false, reason: "Réunion expirée" };
+        return { success: false, reason: "R\u00E9union expir\u00E9e" };
       }
       
       let room = roomManager.rooms.get(meeting.roomId);
       
-      // Si la salle n'existe pas en RAM (redémarrage serveur), la recréer
+      // Si la salle n'existe pas en RAM (red\u00E9marrage serveur), la recr\u00E9er
       if (!room) {
-        console.log(`📅 Salle ${meeting.roomId} introuvable en RAM, recréation...`);
+        console.log(`\uD83D\uDCC5 Salle ${meeting.roomId} introuvable en RAM, recr\u00E9ation...`);
         room = roomManager.createMeetingRoom(meeting.id, meeting.isVideo, meeting.endsAt);
-        // roomId est déjà dans Firestore, pas besoin de mettre à jour
+        // roomId est d\u00E9j\u00E0 dans Firestore, pas besoin de mettre \u00E0 jour
       }
       
       return {
@@ -2102,37 +2107,37 @@ class MeetingManager {
       };
     }
 
-    return { success: false, reason: "État invalide" };
+    return { success: false, reason: "\u00C9tat invalide" };
   }
 
   /**
    * =========================================================
-   *   ANNULER UNE RÉUNION
+   *   ANNULER UNE R\u00C9UNION
    * =========================================================
    *
-   * Annule une réunion (réservé à l'hôte)
+   * Annule une r\u00E9union (r\u00E9serv\u00E9 \u00E0 l'h\u00F4te)
    *
-   * @param {string} meetingId - ID de la réunion
+   * @param {string} meetingId - ID de la r\u00E9union
    * @param {string} userId - ID de l'utilisateur qui demande l'annulation
-   * @returns {Promise<object>} Résultat
+   * @returns {Promise<object>} R\u00E9sultat
    */
   async cancel(meetingId, userId) {
     const doc = await db.collection("meetings").doc(meetingId).get();
 
     if (!doc.exists) {
-      return { success: false, reason: "Réunion introuvable" };
+      return { success: false, reason: "R\u00E9union introuvable" };
     }
 
     const meeting = doc.data();
 
-    // Vérifier que l'utilisateur est l'hôte
+    // V\u00E9rifier que l'utilisateur est l'h\u00F4te
     if (meeting.createdBy !== userId) {
-      return { success: false, reason: "Non autorisé (seul l'hôte peut annuler)" };
+      return { success: false, reason: "Non autoris\u00E9 (seul l'h\u00F4te peut annuler)" };
     }
 
-    // Vérifier que la réunion n'est pas déjà terminée
+    // V\u00E9rifier que la r\u00E9union n'est pas d\u00E9j\u00E0 termin\u00E9e
     if (meeting.status === "ended" || meeting.status === "cancelled") {
-      return { success: false, reason: "Réunion déjà terminée" };
+      return { success: false, reason: "R\u00E9union d\u00E9j\u00E0 termin\u00E9e" };
     }
 
     // Annuler le timer de transition si existant
@@ -2144,45 +2149,45 @@ class MeetingManager {
 
     // Fermer la salle live si elle existe
     if (meeting.status === "live" && meeting.roomId) {
-      roomManager.closeRoom(meeting.roomId, "Réunion annulée");
+      roomManager.closeRoom(meeting.roomId, "R\u00E9union annul\u00E9e");
     }
 
-    // Mettre à jour Firestore
+    // Mettre \u00E0 jour Firestore
     await db.collection("meetings").doc(meetingId).update({
       status: "cancelled",
     });
 
-    // Arrêter la musique d'attente pour tous les participants
+    // Arr\u00EAter la musique d'attente pour tous les participants
     const waitingUsersCancel = Array.isArray(meeting.waitingUsers) ? meeting.waitingUsers.filter(Boolean) : [];
     if (waitingUsersCancel.length) {
       notifyWaitingMusicStopped(meetingId, waitingUsersCancel, userId);
     }
 
-    console.log(`📅 Réunion ${meetingId} annulée par ${userId}`);
+    console.log(`\uD83D\uDCC5 R\u00E9union ${meetingId} annul\u00E9e par ${userId}`);
     return { success: true };
   }
 
   async approveRequest(meetingId, userId, hostId) {
     const doc = await db.collection("meetings").doc(meetingId).get();
-    if (!doc.exists) return { success: false, reason: "Réunion introuvable" };
+    if (!doc.exists) return { success: false, reason: "R\u00E9union introuvable" };
 
     const meeting = doc.data();
     if (meeting.createdBy !== hostId) {
-      return { success: false, reason: "Non autorisé (seul l'hôte peut approuver)" };
+      return { success: false, reason: "Non autoris\u00E9 (seul l'h\u00F4te peut approuver)" };
     }
 
     await this._removePendingRequest(meetingId, userId);
 
-    // Mémoriser l'approbation pour les reconnexions
+    // M\u00E9moriser l'approbation pour les reconnexions
     const approvedUsers = Array.isArray(meeting.approvedUsers) ? meeting.approvedUsers.filter(Boolean) : [];
     if (!approvedUsers.includes(userId)) {
       approvedUsers.push(userId);
       await db.collection("meetings").doc(meetingId).update({ approvedUsers });
     }
 
-    // RÉUNION PAS ENCORE DÉMARRÉE : ne PAS lancer la réunion automatiquement.
-    // L'invité approuvé est simplement placé en salle d'attente ; il entrera
-    // dans la salle live quand l'hôte cliquera sur « Démarrer ».
+    // R\u00C9UNION PAS ENCORE D\u00C9MARR\u00C9E : ne PAS lancer la r\u00E9union automatiquement.
+    // L'invit\u00E9 approuv\u00E9 est simplement plac\u00E9 en salle d'attente ; il entrera
+    // dans la salle live quand l'h\u00F4te cliquera sur \u00AB D\u00E9marrer \u00BB.
     if (meeting.status !== "live" || !meeting.roomId) {
       const now = Date.now();
       await this._addWaitingUser(meetingId, userId);
@@ -2194,10 +2199,11 @@ class MeetingManager {
       roomManager.join(waitingRoomId, userId);
       const meetingStart = meeting.scheduledAt || now;
       const waitTimeMs = Math.max(0, meetingStart - now);
-      console.log(`📅 [MEETING] Invité ${userId} approuvé par l'hôte -> salle d'attente (réunion non démarrée)`);
+      console.log(`\uD83D\uDCC5 [MEETING] Invit\u00E9 ${userId} approuv\u00E9 par l'h\u00F4te -> salle d'attente (r\u00E9union non d\u00E9marr\u00E9e)`);
       return {
         success: true,
         approvedWaiting: true,
+        isInstant: !!meeting.isInstant,
         meetingId,
         title: meeting.title,
         code: meeting.code,
@@ -2213,7 +2219,7 @@ class MeetingManager {
       };
     }
 
-    // RÉUNION DÉJÀ LIVE : l'invité rejoint directement la salle.
+    // R\u00C9UNION D\u00C9J\u00C0 LIVE : l'invit\u00E9 rejoint directement la salle.
     let roomId = meeting.roomId;
     let hostNeedsJoin = false;
     if (!roomManager.rooms.get(roomId)) {
@@ -2237,11 +2243,11 @@ class MeetingManager {
 
   async rejectRequest(meetingId, userId, hostId) {
     const doc = await db.collection("meetings").doc(meetingId).get();
-    if (!doc.exists) return { success: false, reason: "Réunion introuvable" };
+    if (!doc.exists) return { success: false, reason: "R\u00E9union introuvable" };
 
     const meeting = doc.data();
     if (meeting.createdBy !== hostId) {
-      return { success: false, reason: "Non autorisé (seul l'hôte peut refuser)" };
+      return { success: false, reason: "Non autoris\u00E9 (seul l'h\u00F4te peut refuser)" };
     }
 
     await this._removePendingRequest(meetingId, userId);
@@ -2249,7 +2255,7 @@ class MeetingManager {
   }
 
   /**
-   * Vérifier si un utilisateur est l'hôte d'une réunion
+   * V\u00E9rifier si un utilisateur est l'h\u00F4te d'une r\u00E9union
    */
   async isHost(meetingId, userId) {
     const doc = await db.collection("meetings").doc(meetingId).get();
@@ -2259,57 +2265,57 @@ class MeetingManager {
   }
 
   /**
-   * Vérifier si un utilisateur est autorisé à rejoindre une réunion
+   * V\u00E9rifier si un utilisateur est autoris\u00E9 \u00E0 rejoindre une r\u00E9union
    */
   async canJoin(meetingId, userId) {
     const doc = await db.collection("meetings").doc(meetingId).get();
-    if (!doc.exists) return { allowed: false, reason: "Réunion introuvable" };
+    if (!doc.exists) return { allowed: false, reason: "R\u00E9union introuvable" };
 
     const meeting = doc.data();
 
-    // Vérifier le statut
+    // V\u00E9rifier le statut
     if (meeting.status === "cancelled") {
-      return { allowed: false, reason: "Réunion annulée" };
+      return { allowed: false, reason: "R\u00E9union annul\u00E9e" };
     }
     if (meeting.status === "ended") {
-      return { allowed: false, reason: "Réunion terminée" };
+      return { allowed: false, reason: "R\u00E9union termin\u00E9e" };
     }
 
-    // L'hôte peut toujours rejoindre
+    // L'h\u00F4te peut toujours rejoindre
     if (meeting.createdBy === userId) {
       return { allowed: true, isHost: true };
     }
 
-    // Vérifier si l'utilisateur est dans la liste des participants
+    // V\u00E9rifier si l'utilisateur est dans la liste des participants
     if (meeting.participants && meeting.participants.includes(userId)) {
       return { allowed: true, isHost: false };
     }
 
-    // Politique d'accès direct : autoriser si meeting est live
+    // Politique d'acc\u00E8s direct : autoriser si meeting est live
     if (meeting.accessPolicy === "direct" && meeting.status === "live") {
       return { allowed: true, isHost: false };
     }
 
     // Politique d'approbation : retourner "pending"
     if (meeting.accessPolicy === "approval") {
-      return { allowed: false, requiresApproval: true, reason: "Nécessite l'approbation de l'hôte" };
+      return { allowed: false, requiresApproval: true, reason: "N\u00E9cessite l'approbation de l'h\u00F4te" };
     }
 
-    return { allowed: false, reason: "Non autorisé" };
+    return { allowed: false, reason: "Non autoris\u00E9" };
   }
 
   /**
    * =========================================================
-   *   LISTER LES RÉUNIONS D'UN UTILISATEUR
+   *   LISTER LES R\u00C9UNIONS D'UN UTILISATEUR
    * =========================================================
    *
    * @param {string} userId - ID de l'utilisateur
-   * @returns {Promise<Array>} Liste des réunions (à venir et passées)
+   * @returns {Promise<Array>} Liste des r\u00E9unions (\u00E0 venir et pass\u00E9es)
    */
   async listForUser(userId) {
     const now = Date.now();
 
-    // Réunions créées par l'utilisateur (filtrer par statut pour éviter cancelled/ended)
+    // R\u00E9unions cr\u00E9\u00E9es par l'utilisateur (filtrer par statut pour \u00E9viter cancelled/ended)
     const createdSnapshot = await db
       .collection("meetings")
       .where("createdBy", "==", userId)
@@ -2317,7 +2323,7 @@ class MeetingManager {
       .orderBy("scheduledAt", "desc")
       .get();
 
-    // Réunions où l'utilisateur est participant
+    // R\u00E9unions o\u00F9 l'utilisateur est participant
     const participatedSnapshot = await db
       .collection("meetings")
       .where("participants", "array-contains", userId)
@@ -2327,7 +2333,7 @@ class MeetingManager {
 
     const meetings = new Map();
 
-    // Fusionner les résultats (éviter les doublons)
+    // Fusionner les r\u00E9sultats (\u00E9viter les doublons)
     createdSnapshot.forEach((doc) => {
       meetings.set(doc.id, { id: doc.id, ...doc.data() });
     });
@@ -2338,7 +2344,7 @@ class MeetingManager {
       }
     });
 
-    // Séparer en à venir et passées
+    // S\u00E9parer en \u00E0 venir et pass\u00E9es
     const upcoming = [];
     const past = [];
 
@@ -2355,40 +2361,40 @@ class MeetingManager {
 
   /**
    * =========================================================
-   *   PROGRAMMER LA TRANSITION SCHEDULED→LIVE
+   *   PROGRAMMER LA TRANSITION SCHEDULED\u2192LIVE
    * =========================================================
    *
-   * ❌ PLUS UTILISÉ - La salle est créée quand le premier participant rejoint
+   * \u274C PLUS UTILIS\u00C9 - La salle est cr\u00E9\u00E9e quand le premier participant rejoint
    * (comportement Google Meet/Zoom)
    *
-   * @param {string} meetingId - ID de la réunion
-   * @param {number} scheduledAt - Timestamp de l'heure programmée
+   * @param {string} meetingId - ID de la r\u00E9union
+   * @param {number} scheduledAt - Timestamp de l'heure programm\u00E9e
    */
   _scheduleMeetingTransition(meetingId, scheduledAt) {
     // Plus de transition automatique
-    console.log(`ℹ️ Réunion ${meetingId} : pas de transition automatique (salle créée au premier join)`);
+    console.log(`\u2139\uFE0F R\u00E9union ${meetingId} : pas de transition automatique (salle cr\u00E9\u00E9e au premier join)`);
   }
 
   /**
    * =========================================================
-   *   TRANSITION AUTOMATIQUE SCHEDULED→LIVE
+   *   TRANSITION AUTOMATIQUE SCHEDULED\u2192LIVE
    * =========================================================
    *
-   * ❌ PLUS UTILISÉ - La salle est créée dans join() quand le premier participant arrive
+   * \u274C PLUS UTILIS\u00C9 - La salle est cr\u00E9\u00E9e dans join() quand le premier participant arrive
    *
-   * @param {string} meetingId - ID de la réunion
+   * @param {string} meetingId - ID de la r\u00E9union
    */
   async _transitionToLive(meetingId) {
-    // Plus utilisé
-    console.log(`ℹ️ _transitionToLive appelé mais plus utilisé`);
+    // Plus utilis\u00E9
+    console.log(`\u2139\uFE0F _transitionToLive appel\u00E9 mais plus utilis\u00E9`);
   }
 
   /**
    * =========================================================
-   *   METTRE À JOUR LE STATUT D'UNE RÉUNION
+   *   METTRE \u00C0 JOUR LE STATUT D'UNE R\u00C9UNION
    * =========================================================
    *
-   * @param {string} meetingId - ID de la réunion
+   * @param {string} meetingId - ID de la r\u00E9union
    * @param {string} status - Nouveau statut
    */
   async _updateStatus(meetingId, status) {
@@ -2397,10 +2403,10 @@ class MeetingManager {
 
   /**
    * =========================================================
-   *   MARQUER UNE RÉUNION COMME TERMINÉE
+   *   MARQUER UNE R\u00C9UNION COMME TERMIN\u00C9E
    * =========================================================
    *
-   * Appelé quand la salle live est fermée (plus de participants)
+   * Appel\u00E9 quand la salle live est ferm\u00E9e (plus de participants)
    *
    * @param {string} roomId - ID de la salle live
    */
@@ -2412,32 +2418,32 @@ class MeetingManager {
       await db.collection("meetings").doc(doc.id).update({
         status: "ended",
       });
-      console.log(`📅 Réunion ${doc.id} marquée ended (salle ${roomId} fermée)`);
+      console.log(`\uD83D\uDCC5 R\u00E9union ${doc.id} marqu\u00E9e ended (salle ${roomId} ferm\u00E9e)`);
 
-      // Purger la musique d'attente éventuelle
+      // Purger la musique d'attente \u00E9ventuelle
       const waitingUsers = Array.isArray(doc.data().waitingUsers) ? doc.data().waitingUsers.filter(Boolean) : [];
       if (waitingUsers.length) {
         notifyWaitingMusicStopped(doc.id, waitingUsers, null);
       }
 
-      // Envoyer meeting-ended à tous les participants
-      await this._sendMeetingEnded(doc.id, "Salle fermée");
+      // Envoyer meeting-ended \u00E0 tous les participants
+      await this._sendMeetingEnded(doc.id, "Salle ferm\u00E9e");
     }
   }
 
   /**
    * =========================================================
-   *   VÉRIFIER LES NOTIFICATIONS EN ATTENTE
+   *   V\u00C9RIFIER LES NOTIFICATIONS EN ATTENTE
    * =========================================================
    *
-   * Vérifie si un utilisateur a des notifications de meeting en attente
+   * V\u00E9rifie si un utilisateur a des notifications de meeting en attente
    * et les envoie lors de la reconnexion
    *
    * @param {string} userId - ID de l'utilisateur qui se reconnecte
    */
   async _checkPendingMeetingNotifications(userId) {
     try {
-      // Chercher les réunions où l'utilisateur est dans notifiedUsers mais n'a pas reçu la notification
+      // Chercher les r\u00E9unions o\u00F9 l'utilisateur est dans notifiedUsers mais n'a pas re\u00E7u la notification
       const snapshot = await db.collection("meetings")
         .where("notifiedUsers." + userId, "==", false)
         .where("status", "==", "live")
@@ -2464,31 +2470,31 @@ class MeetingManager {
               ? { sfu: meetingSfuInfo(meeting, doc.id, meeting.roomId, userId) } : {}),
           }));
 
-          // Marquer comme notifié
+          // Marquer comme notifi\u00E9
           await db.collection("meetings").doc(doc.id).update({
             [`notifiedUsers.${userId}`]: true
           });
 
-          console.log(`📅 Notification de réunion envoyée à ${userId} lors de la reconnexion`);
+          console.log(`\uD83D\uDCC5 Notification de r\u00E9union envoy\u00E9e \u00E0 ${userId} lors de la reconnexion`);
         }
       }
     } catch (error) {
-      console.error("❌ Erreur vérification notifications en attente:", error);
+      console.error("\u274C Erreur v\u00E9rification notifications en attente:", error);
     }
   }
 
   /**
    * =========================================================
-   *   NOTIFIER RECONNEXION RÉUNION
+   *   NOTIFIER RECONNEXION R\u00C9UNION
    * =========================================================
    *
-   * Notifie tous les participants d'une réunion que la salle a été recréée
-   * après un crash serveur
+   * Notifie tous les participants d'une r\u00E9union que la salle a \u00E9t\u00E9 recr\u00E9\u00E9e
+   * apr\u00E8s un crash serveur
    *
-   * @param {string} meetingId - ID de la réunion
+   * @param {string} meetingId - ID de la r\u00E9union
    * @param {string} roomId - ID de la salle
    * @param {boolean} isVideo - Type d'appel
-   * @param {string} title - Titre de la réunion
+   * @param {string} title - Titre de la r\u00E9union
    */
   async _notifyMeetingReconnect(meetingId, roomId, isVideo, title) {
     try {
@@ -2508,11 +2514,11 @@ class MeetingManager {
             isVideo,
             title,
           }));
-          console.log(`📅 Notification de reconnexion envoyée à ${userId}`);
+          console.log(`\uD83D\uDCC5 Notification de reconnexion envoy\u00E9e \u00E0 ${userId}`);
         }
       }
     } catch (error) {
-      console.error("❌ Erreur notification reconnexion:", error);
+      console.error("\u274C Erreur notification reconnexion:", error);
     }
   }
 }
@@ -2522,18 +2528,18 @@ const roomManager = new RoomManager();
 
 // Instance globale du MeetingManager
 const meetingManager = new MeetingManager();
-// Musique d'attente transmise en direct aux appareils (non persistée entre redémarrages).
-// ARCHITECTURE ANTI-BLOCAGE : le serveur décode les dataUrls en Buffer UNE SEULE
-// fois à la réception, puis ne transmetPLUS JAMAIS le binaire par WebSocket —
-// les clients reçoivent des URLs HTTP légères
+// Musique d'attente transmise en direct aux appareils (non persist\u00E9e entre red\u00E9marrages).
+// ARCHITECTURE ANTI-BLOCAGE : le serveur d\u00E9code les dataUrls en Buffer UNE SEULE
+// fois \u00E0 la r\u00E9ception, puis ne transmetPLUS JAMAIS le binaire par WebSocket \u2014
+// les clients re\u00E7oivent des URLs HTTP l\u00E9g\u00E8res
 // (/api/meeting/:meetingId/waiting-music/:idx?token=...).
 // Avant : JSON.stringify de 30-90 Mo par destinataire gelait l'event loop,
-// _y compris pendant meeting-create d'un invité (symptôme "le serveur bloque
-// et la réunion ne se crée pas").
+// _y compris pendant meeting-create d'un invit\u00E9 (sympt\u00F4me "le serveur bloque
+// et la r\u00E9union ne se cr\u00E9e pas").
 const meetingWaitingMusic = new Map();
-const MAX_WAITING_MUSIC_TRANSFER_BYTES = 100 * 1024 * 1024; // aligné sur le client (Meetings.WAITING_MUSIC_MAX_TOTAL_BYTES)
+const MAX_WAITING_MUSIC_TRANSFER_BYTES = 100 * 1024 * 1024; // align\u00E9 sur le client (Meetings.WAITING_MUSIC_MAX_TOTAL_BYTES)
 
-// Auth légère des flux audio : token éphémère, redistribué à chaque set/arrivée.
+// Auth l\u00E9g\u00E8re des flux audio : token \u00E9ph\u00E9m\u00E8re, redistribu\u00E9 \u00E0 chaque set/arriv\u00E9e.
 const waitingMusicTokenCache = new Map(); // meetingId -> token
 
 function getWaitingMusicToken(meetingId) {
@@ -2545,8 +2551,8 @@ function getWaitingMusicToken(meetingId) {
   return token;
 }
 
-// Décode [{dataUrl, name, ...}] en buffers + métadonnées (une fois par set).
-// Lève si une piste est invalide (dataUrl malformée) ou si le total dépasse la limite.
+// D\u00E9code [{dataUrl, name, ...}] en buffers + m\u00E9tadonn\u00E9es (une fois par set).
+// L\u00E8ve si une piste est invalide (dataUrl malform\u00E9e) ou si le total d\u00E9passe la limite.
 function decodeWaitingMusicTracks(rawTracks) {
   const totalLen = rawTracks.reduce((s, t) => s + (t?.dataUrl?.length || 0), 0);
   if (totalLen > MAX_WAITING_MUSIC_TRANSFER_BYTES) throw new Error("too-large");
@@ -2558,12 +2564,12 @@ function decodeWaitingMusicTracks(rawTracks) {
     const buf = Buffer.from(m[2], "base64");
     totalBytes += buf.length;
     if (totalBytes > MAX_WAITING_MUSIC_TRANSFER_BYTES) throw new Error("too-large");
-    dec.push({ buf, mime: m[1], name: String(t.name || "Musique d’attente").slice(0, 120) });
+    dec.push({ buf, mime: m[1], name: String(t.name || "Musique d\u2019attente").slice(0, 120) });
   }
   return dec;
 }
 
-// Message WS LÉGER envoyé aux clients : uniquement des URLs, aucun binaire.
+// Message WS L\u00C9GER envoy\u00E9 aux clients : uniquement des URLs, aucun binaire.
 function buildWaitingMusicPayload(meetingId) {
   const entry = meetingWaitingMusic.get(meetingId);
   if (!entry) return null;
@@ -2581,8 +2587,8 @@ function buildWaitingMusicPayload(meetingId) {
 }
 
 // Idempotence de meeting-create : si le client rejoue une demande (reconnexion
-// WebSocket survenue juste après l'envoi), on RÉENVOIE LA MÊME réponse au
-// lieu de créer une seconde réunion. Clé = userId:requestId, TTL 60 s.
+// WebSocket survenue juste apr\u00E8s l'envoi), on R\u00C9ENVOIE LA M\u00CAME r\u00E9ponse au
+// lieu de cr\u00E9er une seconde r\u00E9union. Cl\u00E9 = userId:requestId, TTL 60 s.
 const recentMeetingCreates = new Map();
 const MEETING_CREATE_DEDUP_TTL_MS = 60000;
 function pruneRecentMeetingCreates() {
@@ -2595,7 +2601,7 @@ function pruneRecentMeetingCreates() {
 function notifyWaitingMusicStopped(meetingId, waitingUsers = [], hostId = null) {
   meetingWaitingMusic.delete(meetingId);
   waitingMusicTokenCache.delete(meetingId);
-  waitingMusicUploads.delete(meetingId); // uploads en cours : inutiles désormais
+  waitingMusicUploads.delete(meetingId); // uploads en cours : inutiles d\u00E9sormais
   const targets = new Set([...(Array.isArray(waitingUsers) ? waitingUsers : []), hostId].filter(Boolean));
   for (const userId of targets) {
     const user = users.get(userId);
@@ -2606,9 +2612,9 @@ function notifyWaitingMusicStopped(meetingId, waitingUsers = [], hostId = null) 
 }
 
 // =========================================================
-// SFU LIVEKIT — réunions au-delà du mesh WebRTC (6 participants)
-// Le mesh reste utilisé jusqu'à 6 participants. Au-delà (ou si la
-// réunion est créée pour plus de 6 invités), les flux passent par
+// SFU LIVEKIT \u2014 r\u00E9unions au-del\u00E0 du mesh WebRTC (6 participants)
+// Le mesh reste utilis\u00E9 jusqu'\u00E0 6 participants. Au-del\u00E0 (ou si la
+// r\u00E9union est cr\u00E9\u00E9e pour plus de 6 invit\u00E9s), les flux passent par
 // un serveur SFU LiveKit Cloud. Sans configuration (variables
 // LIVEKIT_URL / LIVEKIT_API_KEY / LIVEKIT_API_SECRET), tout reste
 // en mesh : AUCUN changement de comportement pour l'existant.
@@ -2618,7 +2624,7 @@ let LiveKitAccessToken = null;
 try {
   LiveKitAccessToken = require("livekit-server-sdk").AccessToken;
 } catch (error) {
-  console.warn("[SFU] livekit-server-sdk non chargé : SFU indisponible, mesh uniquement");
+  console.warn("[SFU] livekit-server-sdk non charg\u00E9 : SFU indisponible, mesh uniquement");
 }
 function livekitConfigured() {
   return !!(
@@ -2631,7 +2637,7 @@ function livekitConfigured() {
 function buildLiveKitToken(meetingId, identity, displayName) {
   if (!livekitConfigured()) return null;
   try {
-    // JWT HS256 signé avec crypto (synchrone). Le SDK v2 renvoie une Promise
+    // JWT HS256 sign\u00E9 avec crypto (synchrone). Le SDK v2 renvoie une Promise
     // depuis toJwt(), incompatible avec nos appels synchrones.
     const apiKey = process.env.LIVEKIT_API_KEY;
     const apiSecret = process.env.LIVEKIT_API_SECRET;
@@ -2657,7 +2663,7 @@ function buildLiveKitToken(meetingId, identity, displayName) {
     const signature = crypto.createHmac("sha256", apiSecret).update(data).digest("base64url");
     return `${data}.${signature}`;
   } catch (error) {
-    console.error("[SFU] Erreur génération token LiveKit :", error.message);
+    console.error("[SFU] Erreur g\u00E9n\u00E9ration token LiveKit :", error.message);
     return null;
   }
 }
@@ -2665,11 +2671,11 @@ function livekitMeetingRoomName(meetingId) {
   return `meeting_${meetingId}`;
 }
 /**
- * Décide si un utilisateur doit rejoindre la réunion via SFU :
- * - LiveKit configuré, ET
- * - la salle live a déjà atteint le seuil mesh (6), OU la réunion est
- *   planifiée pour plus de 6 invités (participants + hôte).
- * Sinon retourne null : mode mesh inchangé.
+ * D\u00E9cide si un utilisateur doit rejoindre la r\u00E9union via SFU :
+ * - LiveKit configur\u00E9, ET
+ * - la salle live a d\u00E9j\u00E0 atteint le seuil mesh (6), OU la r\u00E9union est
+ *   planifi\u00E9e pour plus de 6 invit\u00E9s (participants + h\u00F4te).
+ * Sinon retourne null : mode mesh inchang\u00E9.
  */
 function meetingSfuInfo(meetingInfo, meetingId, roomId, userId) {
   if (!livekitConfigured() || !meetingId || !roomId) return null;
@@ -2687,9 +2693,9 @@ function meetingSfuInfo(meetingInfo, meetingId, roomId, userId) {
   };
 }
 /**
- * Bascule les participants DÉJÀ en mesh vers le SFU (envoi meeting-sfu-switch
- * à chaque présent de la salle live). Le client quitte le mesh (mais pas la
- * réunion) et se connecte à LiveKit.
+ * Bascule les participants D\u00C9J\u00C0 en mesh vers le SFU (envoi meeting-sfu-switch
+ * \u00E0 chaque pr\u00E9sent de la salle live). Le client quitte le mesh (mais pas la
+ * r\u00E9union) et se connecte \u00E0 LiveKit.
  */
 function broadcastSfuSwitch(meetingInfo, meetingId, roomId, excludeUserId = null) {
   if (!livekitConfigured()) return;
@@ -2709,7 +2715,7 @@ function broadcastSfuSwitch(meetingInfo, meetingId, roomId, excludeUserId = null
           meetingId,
           roomId,
           isVideo: !!meetingInfo?.isVideo,
-          title: meetingInfo?.title || "Réunion",
+          title: meetingInfo?.title || "R\u00E9union",
           code: meetingInfo?.code || null,
           createdBy: meetingInfo?.createdBy || null,
           sfu: {
@@ -2721,16 +2727,16 @@ function broadcastSfuSwitch(meetingInfo, meetingId, roomId, excludeUserId = null
         }));
       }
     }
-    console.log(`[SFU] Réunion ${meetingId} basculée vers LiveKit (${targets.length} présent(s) notifié(s))`);
+    console.log(`[SFU] R\u00E9union ${meetingId} bascul\u00E9e vers LiveKit (${targets.length} pr\u00E9sent(s) notifi\u00E9(s))`);
   } catch (error) {
     console.error("[SFU] Erreur bascule SFU :", error.message);
   }
 }
 
 // =========================================================
-// CHARGEMENT DES RÉUNIONS AU DÉMARRAGE
+// CHARGEMENT DES R\u00C9UNIONS AU D\u00C9MARRAGE
 // =========================================================
-// Charger les réunions scheduled/live encore valides et reprogrammer leurs timers
+// Charger les r\u00E9unions scheduled/live encore valides et reprogrammer leurs timers
 async function loadMeetingsOnStartup() {
   try {
     const now = Date.now();
@@ -2738,34 +2744,34 @@ async function loadMeetingsOnStartup() {
       .where("status", "in", ["scheduled", "live"])
       .get();
     
-    console.log(`📅 Chargement de ${snapshot.size} réunions au démarrage...`);
+    console.log(`\uD83D\uDCC5 Chargement de ${snapshot.size} r\u00E9unions au d\u00E9marrage...`);
     
     for (const doc of snapshot.docs) {
       const meeting = { id: doc.id, ...doc.data() };
       
-      // Charger les codes existants pour éviter les collisions
+      // Charger les codes existants pour \u00E9viter les collisions
       if (meeting.code) {
         meetingManager.usedCodes.add(meeting.code);
       }
       
-      // Nettoyer les réunions expirées
+      // Nettoyer les r\u00E9unions expir\u00E9es
       if (meeting.endsAt && now > meeting.endsAt) {
         await db.collection("meetings").doc(meeting.id).update({ status: "ended" });
-        // Purger la musique d'attente éventuelle
+        // Purger la musique d'attente \u00E9ventuelle
         meetingWaitingMusic.delete(meeting.id);
         waitingMusicTokenCache.delete(meeting.id);
-        console.log(`📅 Réunion expirée nettoyée: ${meeting.id}`);
+        console.log(`\uD83D\uDCC5 R\u00E9union expir\u00E9e nettoy\u00E9e: ${meeting.id}`);
         continue;
       }
       
-      // Si live et roomId existe, recréer la salle en RAM
+      // Si live et roomId existe, recr\u00E9er la salle en RAM
       if (meeting.status === "live" && meeting.roomId) {
         const existingRoom = roomManager.rooms.get(meeting.roomId);
         if (!existingRoom) {
           roomManager.createMeetingRoom(meeting.id, meeting.isVideo, meeting.endsAt);
-          console.log(`📅 Salle live recréée: ${meeting.roomId}`);
+          console.log(`\uD83D\uDCC5 Salle live recr\u00E9\u00E9e: ${meeting.roomId}`);
 
-          // Envoyer un message de reconnexion à tous les participants
+          // Envoyer un message de reconnexion \u00E0 tous les participants
           await meetingManager._notifyMeetingReconnect(meeting.id, meeting.roomId, meeting.isVideo, meeting.title);
         }
       }
@@ -2778,48 +2784,48 @@ async function loadMeetingsOnStartup() {
           if (freshDoc.exists) {
             const freshMeeting = freshDoc.data();
             if (freshMeeting.status === "live" && freshMeeting.roomId) {
-              roomManager.closeRoom(freshMeeting.roomId, "Durée de réunion expirée");
+              roomManager.closeRoom(freshMeeting.roomId, "Dur\u00E9e de r\u00E9union expir\u00E9e");
             }
             await db.collection("meetings").doc(meeting.id).update({ status: "ended" });
-            // Purger la musique d'attente éventuelle
+            // Purger la musique d'attente \u00E9ventuelle
             const waitingUsersEndTimer = Array.isArray(freshMeeting.waitingUsers) ? freshMeeting.waitingUsers.filter(Boolean) : [];
             if (waitingUsersEndTimer.length) {
               notifyWaitingMusicStopped(meeting.id, waitingUsersEndTimer, null);
             }
-            // Envoyer meeting-ended si la réunion était live
+            // Envoyer meeting-ended si la r\u00E9union \u00E9tait live
             if (freshMeeting.status === "live") {
-              await meetingManager._sendMeetingEnded(meeting.id, "Durée de réunion expirée");
+              await meetingManager._sendMeetingEnded(meeting.id, "Dur\u00E9e de r\u00E9union expir\u00E9e");
             }
           }
         }, timeUntilEnd);
-        console.log(`📅 Timer de fin programmé pour ${meeting.id} dans ${timeUntilEnd / 1000}s`);
+        console.log(`\uD83D\uDCC5 Timer de fin programm\u00E9 pour ${meeting.id} dans ${timeUntilEnd / 1000}s`);
       }
       
-      // Reprogrammer les notifications de rappel pour les réunions scheduled
+      // Reprogrammer les notifications de rappel pour les r\u00E9unions scheduled
       if (meeting.status === "scheduled") {
         meetingManager._scheduleMeetingNotifications(meeting.id, meeting.scheduledAt, meeting.participants || []);
-        console.log(`📅 Notifications reprogrammées pour ${meeting.id}`);
+        console.log(`\uD83D\uDCC5 Notifications reprogramm\u00E9es pour ${meeting.id}`);
       }
     }
   } catch (error) {
-    console.error("❌ Erreur lors du chargement des réunions:", error);
+    console.error("\u274C Erreur lors du chargement des r\u00E9unions:", error);
   }
 }
 
-// Lancer le chargement au démarrage
+// Lancer le chargement au d\u00E9marrage
 loadMeetingsOnStartup();
 
 app.get("/", (req, res) => {
   res.send("Serveur WebSocket actif");
 });
 
-// Route pour les liens de partage de réunion
+// Route pour les liens de partage de r\u00E9union
 app.get("/join/:code", (req, res) => {
   const { code } = req.params;
   const normalizedCode = code.toUpperCase().replace(/-/g, "");
-  // Caractères autorisés pour l'affichage et le deep link : uniquement A-Z 0-9 -
-  // (corrige la XSS réflexive : le code brut venait du client et était
-  // interpolé tel quel dans le HTML).
+  // Caract\u00E8res autoris\u00E9s pour l'affichage et le deep link : uniquement A-Z 0-9 -
+  // (corrige la XSS r\u00E9flexive : le code brut venait du client et \u00E9tait
+  // interpol\u00E9 tel quel dans le HTML).
   const safeCode = code.replace(/[^A-Za-z0-9-]/g, "").slice(0, 64);
   const safeLinkCode = encodeURIComponent(safeCode);
   
@@ -2829,7 +2835,7 @@ app.get("/join/:code", (req, res) => {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Rejoindre une réunion</title>
+  <title>Rejoindre une r\u00E9union</title>
   <style>
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -2877,14 +2883,14 @@ app.get("/join/:code", (req, res) => {
 </head>
 <body>
   <div class="container">
-    <h1>📅 Réunion</h1>
+    <h1>\uD83D\uDCC5 R\u00E9union</h1>
     <div class="code">${safeCode}</div>
     <p style="color: #8696a0; margin-bottom: 20px;">
-      Pour rejoindre cette réunion, ouvrez l'application App Appel
+      Pour rejoindre cette r\u00E9union, ouvrez l'application App Appel
     </p>
     <a href="callapp://join/${safeLinkCode}" class="btn">Ouvrir dans l'application</a>
     <br>
-    <a href="https://app-appel.onrender.com" class="btn btn-secondary">Télécharger l'application</a>
+    <a href="https://app-appel.onrender.com" class="btn btn-secondary">T\u00E9l\u00E9charger l'application</a>
   </div>
 </body>
 </html>
@@ -2909,28 +2915,28 @@ app.get("/.well-known/apple-app-site-association", (req, res) => {
 // API REST POUR MEETING SERVICE
 // =========================================================
 
-// Obtenir une réunion par code
+// Obtenir une r\u00E9union par code
 app.get("/api/meeting/by-code/:code", async (req, res) => {
   try {
     const { code } = req.params;
     const meeting = await meetingManager.getByCode(code);
     if (!meeting) {
-      return res.status(404).json({ error: "Réunion introuvable" });
+      return res.status(404).json({ error: "R\u00E9union introuvable" });
     }
     res.json(meeting);
   } catch (error) {
-    console.error("❌ Erreur API /api/meeting/by-code:", error);
+    console.error("\u274C Erreur API /api/meeting/by-code:", error);
     res.status(500).json({ error: "Erreur serveur" });
   }
 });
 
-// Flux audio de la musique d'attente (légère : service du Buffer décodé).
-// Auth légère : token éphémère redistribué avec chaque diffusion WS.
+// Flux audio de la musique d'attente (l\u00E9g\u00E8re : service du Buffer d\u00E9cod\u00E9).
+// Auth l\u00E9g\u00E8re : token \u00E9ph\u00E9m\u00E8re redistribu\u00E9 avec chaque diffusion WS.
 app.get("/api/meeting/:meetingId/waiting-music/:idx", (req, res) => {
   const { meetingId, idx } = req.params;
   const token = String(req.query.token || "");
   if (!token || token !== waitingMusicTokenCache.get(meetingId)) {
-    return res.status(403).json({ error: "Token de musique invalide ou expiré" });
+    return res.status(403).json({ error: "Token de musique invalide ou expir\u00E9" });
   }
   const entry = meetingWaitingMusic.get(meetingId);
   const i = parseInt(idx, 10);
@@ -2947,15 +2953,15 @@ app.get("/api/meeting/:meetingId/waiting-music/:idx", (req, res) => {
 // ============================================================
 // UPLOAD MUSIQUE D'ATTENTE VIA HTTP (binaire brut, HORS WebSocket)
 // Pourquoi : les dataUrls de dizaines de Mo en WebSocket saturaient
-// le socket (création impossible, socket coupé, « Aucune réponse du
-// serveur » répétée). L'hôte téléverse chaque morceau en binaire
-// brut, puis finalise : le serveur diffuse ensuite le payload léger
+// le socket (cr\u00E9ation impossible, socket coup\u00E9, \u00AB Aucune r\u00E9ponse du
+// serveur \u00BB r\u00E9p\u00E9t\u00E9e). L'h\u00F4te t\u00E9l\u00E9verse chaque morceau en binaire
+// brut, puis finalise : le serveur diffuse ensuite le payload l\u00E9ger
 // (URLs) aux visiteurs en salle d'attente.
 // ============================================================
 // Staging : meetingId -> { tracks: [{name, mime, buf}], updatedAt }
 const waitingMusicUploads = new Map();
-const WAITING_MUSIC_UPLOAD_TTL_MS = 30 * 60 * 1000; // abandon si non finalisé
-const WAITING_MUSIC_MAX_TRACK_BYTES = 30 * 1024 * 1024; // aligné sur le client (30 Mo / morceau)
+const WAITING_MUSIC_UPLOAD_TTL_MS = 30 * 60 * 1000; // abandon si non finalis\u00E9
+const WAITING_MUSIC_MAX_TRACK_BYTES = 30 * 1024 * 1024; // align\u00E9 sur le client (30 Mo / morceau)
 function pruneWaitingMusicUploads() {
   const now = Date.now();
   for (const [key, entry] of waitingMusicUploads) {
@@ -2963,32 +2969,32 @@ function pruneWaitingMusicUploads() {
   }
 }
 
-// Auth partagée des deux routes : utilisateur enregistré + token valide + hôte.
+// Auth partag\u00E9e des deux routes : utilisateur enregistr\u00E9 + token valide + h\u00F4te.
 async function authorizeWaitingMusicUpload(req, res, meetingId) {
   const userId = String(req.query.userId || "");
   const token = String(req.query.token || "");
   if (!userId || !validateAuthToken(userId, token)) {
-    res.status(403).json({ error: "Authentification invalide ou expirée" });
+    res.status(403).json({ error: "Authentification invalide ou expir\u00E9e" });
     return null;
   }
   const doc = await db.collection("meetings").doc(meetingId).get();
   if (!doc.exists) {
-    res.status(404).json({ error: "Réunion introuvable" });
+    res.status(404).json({ error: "R\u00E9union introuvable" });
     return null;
   }
   const meeting = doc.data();
   if (meeting.createdBy !== userId) {
-    res.status(403).json({ error: "Seul l'hôte peut déposer la musique d'attente" });
+    res.status(403).json({ error: "Seul l'h\u00F4te peut d\u00E9poser la musique d'attente" });
     return null;
   }
   if (meeting.status === "ended" || meeting.status === "cancelled") {
-    res.status(409).json({ error: "Réunion terminée ou annulée" });
+    res.status(409).json({ error: "R\u00E9union termin\u00E9e ou annul\u00E9e" });
     return null;
   }
   return meeting;
 }
 
-// 1) Dépôt d'un morceau (corps = octets audio bruts)
+// 1) D\u00E9p\u00F4t d'un morceau (corps = octets audio bruts)
 app.post(
   "/api/meeting/:meetingId/waiting-music-upload",
   express.raw({ type: () => true, limit: `${WAITING_MUSIC_MAX_TRACK_BYTES}b` }),
@@ -3012,7 +3018,7 @@ app.post(
       const replaceIdx = parseInt(req.query.replaceIdx, 10);
       const trackMeta = { name, mime, buf };
       if (Number.isInteger(replaceIdx) && replaceIdx >= 0 && replaceIdx < entry.tracks.length) {
-        // Reprise : remplace le morceau partiellement envoyé
+        // Reprise : remplace le morceau partiellement envoy\u00E9
         entry.tracks[replaceIdx] = trackMeta;
       } else {
         entry.tracks.push(trackMeta);
@@ -3024,16 +3030,16 @@ app.post(
         return res.status(413).json({ error: "Playlist trop volumineuse (max 100 Mo au total)" });
       }
       waitingMusicUploads.set(meetingId, entry);
-      console.log(`[MEETING] Musique d'attente : morceau téléversé (${name}, ${buf.length} o, total ${Math.round(total / 1024)} Kio)`);
+      console.log(`[MEETING] Musique d'attente : morceau t\u00E9l\u00E9vers\u00E9 (${name}, ${buf.length} o, total ${Math.round(total / 1024)} Kio)`);
       res.json({ ok: true, idx: entry.tracks.indexOf(trackMeta), size: buf.length });
     } catch (error) {
-      console.error("❌ Erreur upload musique d'attente :", error);
+      console.error("\u274C Erreur upload musique d'attente :", error);
       res.status(500).json({ error: "Erreur serveur" });
     }
   },
 );
 
-// 2) Finalisation : vidéo de la playlist mémorisée + diffusion légère aux visiteurs
+// 2) Finalisation : vid\u00E9o de la playlist m\u00E9moris\u00E9e + diffusion l\u00E9g\u00E8re aux visiteurs
 app.post("/api/meeting/:meetingId/waiting-music-finalize", async (req, res) => {
   try {
     const { meetingId } = req.params;
@@ -3042,7 +3048,7 @@ app.post("/api/meeting/:meetingId/waiting-music-finalize", async (req, res) => {
     pruneWaitingMusicUploads();
     const staged = waitingMusicUploads.get(meetingId);
     if (!staged || !staged.tracks.length) {
-      return res.status(404).json({ error: "Aucun morceau téléversé pour cette réunion" });
+      return res.status(404).json({ error: "Aucun morceau t\u00E9l\u00E9vers\u00E9 pour cette r\u00E9union" });
     }
     const decoded = staged.tracks.map((t) => ({ buf: t.buf, mime: t.mime, name: t.name }));
     waitingMusicUploads.delete(meetingId);
@@ -3058,36 +3064,36 @@ app.post("/api/meeting/:meetingId/waiting-music-finalize", async (req, res) => {
         user.ws.send(JSON.stringify({ type: "meeting-waiting-music-set", meetingId, ...lightPayload }));
       }
     }
-    console.log(`[MEETING] Musique d'attente finalisée : ${decoded.length} morceau(x) diffusé(s) à ${recipients.size} visiteur(s)`);
+    console.log(`[MEETING] Musique d'attente finalis\u00E9e : ${decoded.length} morceau(x) diffus\u00E9(s) \u00E0 ${recipients.size} visiteur(s)`);
     res.json({ ok: true, count: decoded.length });
   } catch (error) {
-    console.error("❌ Erreur finalisation musique d'attente :", error);
+    console.error("\u274C Erreur finalisation musique d'attente :", error);
     res.status(500).json({ error: "Erreur serveur" });
   }
 });
 
-// Token SFU LiveKit à la demande : bascule tardive, reconnexion après une
-// coupure pendant une réunion SFU, ou token expiré (TTL 6 h).
+// Token SFU LiveKit \u00E0 la demande : bascule tardive, reconnexion apr\u00E8s une
+// coupure pendant une r\u00E9union SFU, ou token expir\u00E9 (TTL 6 h).
 app.get("/api/meeting/:meetingId/sfu-token", async (req, res) => {
   try {
     const { meetingId } = req.params;
     const userId = String(req.query.userId || "");
     const regToken = String(req.query.token || "");
     if (!userId || !validateAuthToken(userId, regToken)) {
-      return res.status(403).json({ error: "Authentification invalide ou expirée" });
+      return res.status(403).json({ error: "Authentification invalide ou expir\u00E9e" });
     }
     if (!livekitConfigured()) {
-      return res.status(503).json({ error: "SFU non configuré sur ce serveur" });
+      return res.status(503).json({ error: "SFU non configur\u00E9 sur ce serveur" });
     }
     const doc = await db.collection("meetings").doc(meetingId).get();
-    if (!doc.exists) return res.status(404).json({ error: "Réunion introuvable" });
+    if (!doc.exists) return res.status(404).json({ error: "R\u00E9union introuvable" });
     const meeting = doc.data();
     if (meeting.status !== "live" || !meeting.roomId) {
-      return res.status(409).json({ error: "Réunion non active" });
+      return res.status(409).json({ error: "R\u00E9union non active" });
     }
     const lkToken = buildLiveKitToken(meetingId, userId, getUserDisplayName(userId));
-    if (!lkToken) return res.status(503).json({ error: "Génération du token SFU impossible" });
-    console.log(`[SFU] Token SFU délivré à ${userId} pour ${meetingId}`);
+    if (!lkToken) return res.status(503).json({ error: "G\u00E9n\u00E9ration du token SFU impossible" });
+    console.log(`[SFU] Token SFU d\u00E9livr\u00E9 \u00E0 ${userId} pour ${meetingId}`);
     res.json({
       ok: true,
       url: process.env.LIVEKIT_URL,
@@ -3095,27 +3101,27 @@ app.get("/api/meeting/:meetingId/sfu-token", async (req, res) => {
       token: lkToken,
     });
   } catch (error) {
-    console.error("❌ Erreur API sfu-token :", error);
+    console.error("\u274C Erreur API sfu-token :", error);
     res.status(500).json({ error: "Erreur serveur" });
   }
 });
 
-// Obtenir une réunion par ID
+// Obtenir une r\u00E9union par ID
 app.get("/api/meeting/:meetingId", async (req, res) => {
   try {
     const { meetingId } = req.params;
     const doc = await db.collection("meetings").doc(meetingId).get();
     if (!doc.exists) {
-      return res.status(404).json({ error: "Réunion introuvable" });
+      return res.status(404).json({ error: "R\u00E9union introuvable" });
     }
     res.json({ id: doc.id, ...doc.data() });
   } catch (error) {
-    console.error("❌ Erreur API /api/meeting:", error);
+    console.error("\u274C Erreur API /api/meeting:", error);
     res.status(500).json({ error: "Erreur serveur" });
   }
 });
 
-// Modifier une réunion
+// Modifier une r\u00E9union
 app.patch("/api/meeting/:meetingId", async (req, res) => {
   try {
     const { meetingId } = req.params;
@@ -3123,18 +3129,18 @@ app.patch("/api/meeting/:meetingId", async (req, res) => {
     
     const doc = await db.collection("meetings").doc(meetingId).get();
     if (!doc.exists) {
-      return res.status(404).json({ error: "Réunion introuvable" });
+      return res.status(404).json({ error: "R\u00E9union introuvable" });
     }
     
     const meeting = doc.data();
     
-    // Vérifier que l'utilisateur est le créateur
+    // V\u00E9rifier que l'utilisateur est le cr\u00E9ateur
     const userId = req.body.userId;
     if (meeting.createdBy !== userId) {
-      return res.status(403).json({ error: "Non autorisé" });
+      return res.status(403).json({ error: "Non autoris\u00E9" });
     }
     
-    // Mettre à jour les champs autorisés
+    // Mettre \u00E0 jour les champs autoris\u00E9s
     const allowedUpdates = ['title', 'description', 'scheduledAt', 'durationMin', 'isVideo'];
     const sanitizedUpdates = {};
     for (const key of allowedUpdates) {
@@ -3148,18 +3154,18 @@ app.patch("/api/meeting/:meetingId", async (req, res) => {
     const updatedDoc = await db.collection("meetings").doc(meetingId).get();
     res.json({ id: updatedDoc.id, ...updatedDoc.data() });
   } catch (error) {
-    console.error("❌ Erreur API PATCH /api/meeting:", error);
+    console.error("\u274C Erreur API PATCH /api/meeting:", error);
     res.status(500).json({ error: "Erreur serveur" });
   }
 });
 
-// Obtenir les participants d'une réunion
+// Obtenir les participants d'une r\u00E9union
 app.get("/api/meeting/:meetingId/participants", async (req, res) => {
   try {
     const { meetingId } = req.params;
     const doc = await db.collection("meetings").doc(meetingId).get();
     if (!doc.exists) {
-      return res.status(404).json({ error: "Réunion introuvable" });
+      return res.status(404).json({ error: "R\u00E9union introuvable" });
     }
     
     const meeting = doc.data();
@@ -3177,7 +3183,7 @@ app.get("/api/meeting/:meetingId/participants", async (req, res) => {
       }
     }
     
-    // Ajouter les participants listés dans la réunion
+    // Ajouter les participants list\u00E9s dans la r\u00E9union
     if (meeting.participants) {
       meeting.participants.forEach(userId => {
         if (!participants.find(p => p.userId === userId)) {
@@ -3188,7 +3194,7 @@ app.get("/api/meeting/:meetingId/participants", async (req, res) => {
     
     res.json(participants);
   } catch (error) {
-    console.error("❌ Erreur API /api/meeting/participants:", error);
+    console.error("\u274C Erreur API /api/meeting/participants:", error);
     res.status(500).json({ error: "Erreur serveur" });
   }
 });
@@ -3201,7 +3207,7 @@ app.post("/api/meeting/:meetingId/participants", async (req, res) => {
     
     const doc = await db.collection("meetings").doc(meetingId).get();
     if (!doc.exists) {
-      return res.status(404).json({ error: "Réunion introuvable" });
+      return res.status(404).json({ error: "R\u00E9union introuvable" });
     }
     
     const meeting = doc.data();
@@ -3214,7 +3220,7 @@ app.post("/api/meeting/:meetingId/participants", async (req, res) => {
     
     res.json({ userId, meetingId });
   } catch (error) {
-    console.error("❌ Erreur API POST /api/meeting/participants:", error);
+    console.error("\u274C Erreur API POST /api/meeting/participants:", error);
     res.status(500).json({ error: "Erreur serveur" });
   }
 });
@@ -3226,7 +3232,7 @@ app.delete("/api/meeting/:meetingId/participants/:userId", async (req, res) => {
     
     const doc = await db.collection("meetings").doc(meetingId).get();
     if (!doc.exists) {
-      return res.status(404).json({ error: "Réunion introuvable" });
+      return res.status(404).json({ error: "R\u00E9union introuvable" });
     }
     
     const meeting = doc.data();
@@ -3234,19 +3240,19 @@ app.delete("/api/meeting/:meetingId/participants/:userId", async (req, res) => {
     
     await db.collection("meetings").doc(meetingId).update({ participants });
     
-    // Si la réunion est live, retirer de la salle
+    // Si la r\u00E9union est live, retirer de la salle
     if (meeting.status === "live" && meeting.roomId) {
       roomManager.leave(meeting.roomId, userId);
     }
     
     res.json({ success: true });
   } catch (error) {
-    console.error("❌ Erreur API DELETE /api/meeting/participants:", error);
+    console.error("\u274C Erreur API DELETE /api/meeting/participants:", error);
     res.status(500).json({ error: "Erreur serveur" });
   }
 });
 
-// Chat de réunion - Envoyer un message
+// Chat de r\u00E9union - Envoyer un message
 app.post("/api/meeting/:meetingId/chat", async (req, res) => {
   try {
     const { meetingId } = req.params;
@@ -3288,12 +3294,12 @@ app.post("/api/meeting/:meetingId/chat", async (req, res) => {
     
     res.json(newMessage);
   } catch (error) {
-    console.error("❌ Erreur API POST /api/meeting/chat:", error);
+    console.error("\u274C Erreur API POST /api/meeting/chat:", error);
     res.status(500).json({ error: "Erreur serveur" });
   }
 });
 
-// Chat de réunion - Obtenir l'historique
+// Chat de r\u00E9union - Obtenir l'historique
 app.get("/api/meeting/:meetingId/chat", async (req, res) => {
   try {
     const { meetingId } = req.params;
@@ -3303,7 +3309,7 @@ app.get("/api/meeting/:meetingId/chat", async (req, res) => {
     const messages = snapshot.docs.map(doc => doc.data()).reverse();
     res.json(messages);
   } catch (error) {
-    console.error("❌ Erreur API GET /api/meeting/chat:", error);
+    console.error("\u274C Erreur API GET /api/meeting/chat:", error);
     res.status(500).json({ error: "Erreur serveur" });
   }
 });
@@ -3316,7 +3322,7 @@ app.post("/api/meeting/:meetingId/raise-hand", async (req, res) => {
     
     const doc = await db.collection("meetings").doc(meetingId).get();
     if (!doc.exists) {
-      return res.status(404).json({ error: "Réunion introuvable" });
+      return res.status(404).json({ error: "R\u00E9union introuvable" });
     }
     
     const meeting = doc.data();
@@ -3341,7 +3347,7 @@ app.post("/api/meeting/:meetingId/raise-hand", async (req, res) => {
     
     res.json({ success: true });
   } catch (error) {
-    console.error("❌ Erreur API POST /api/meeting/raise-hand:", error);
+    console.error("\u274C Erreur API POST /api/meeting/raise-hand:", error);
     res.status(500).json({ error: "Erreur serveur" });
   }
 });
@@ -3354,7 +3360,7 @@ app.post("/api/meeting/:meetingId/lower-hand", async (req, res) => {
     
     const doc = await db.collection("meetings").doc(meetingId).get();
     if (!doc.exists) {
-      return res.status(404).json({ error: "Réunion introuvable" });
+      return res.status(404).json({ error: "R\u00E9union introuvable" });
     }
     
     const meeting = doc.data();
@@ -3379,12 +3385,12 @@ app.post("/api/meeting/:meetingId/lower-hand", async (req, res) => {
     
     res.json({ success: true });
   } catch (error) {
-    console.error("❌ Erreur API POST /api/meeting/lower-hand:", error);
+    console.error("\u274C Erreur API POST /api/meeting/lower-hand:", error);
     res.status(500).json({ error: "Erreur serveur" });
   }
 });
 
-// Envoyer une réaction
+// Envoyer une r\u00E9action
 app.post("/api/meeting/:meetingId/reaction", async (req, res) => {
   try {
     const { meetingId } = req.params;
@@ -3392,7 +3398,7 @@ app.post("/api/meeting/:meetingId/reaction", async (req, res) => {
     
     const doc = await db.collection("meetings").doc(meetingId).get();
     if (!doc.exists) {
-      return res.status(404).json({ error: "Réunion introuvable" });
+      return res.status(404).json({ error: "R\u00E9union introuvable" });
     }
     
     const meeting = doc.data();
@@ -3419,7 +3425,7 @@ app.post("/api/meeting/:meetingId/reaction", async (req, res) => {
     
     res.json({ success: true });
   } catch (error) {
-    console.error("❌ Erreur API POST /api/meeting/reaction:", error);
+    console.error("\u274C Erreur API POST /api/meeting/reaction:", error);
     res.status(500).json({ error: "Erreur serveur" });
   }
 });
@@ -3431,7 +3437,7 @@ app.get("/api/meeting/:meetingId/permissions/:userId", async (req, res) => {
     
     const doc = await db.collection("meetings").doc(meetingId).get();
     if (!doc.exists) {
-      return res.status(404).json({ error: "Réunion introuvable" });
+      return res.status(404).json({ error: "R\u00E9union introuvable" });
     }
     
     const meeting = doc.data();
@@ -3442,18 +3448,18 @@ app.get("/api/meeting/:meetingId/permissions/:userId", async (req, res) => {
       canModify: isCreator,
       canRemoveParticipants: isCreator,
       canEndMeeting: isCreator,
-      canMuteOthers: isCreator, // Hôte peut forcer mute micro/cam via signal
+      canMuteOthers: isCreator, // H\u00F4te peut forcer mute micro/cam via signal
       canChat: true
     };
     
     res.json(permissions);
   } catch (error) {
-    console.error("❌ Erreur API GET /api/meeting/permissions:", error);
+    console.error("\u274C Erreur API GET /api/meeting/permissions:", error);
     res.status(500).json({ error: "Erreur serveur" });
   }
 });
 
-// Mettre à jour les permissions
+// Mettre \u00E0 jour les permissions
 app.patch("/api/meeting/:meetingId/permissions/:userId", async (req, res) => {
   try {
     const { meetingId, userId } = req.params;
@@ -3461,24 +3467,24 @@ app.patch("/api/meeting/:meetingId/permissions/:userId", async (req, res) => {
     
     const doc = await db.collection("meetings").doc(meetingId).get();
     if (!doc.exists) {
-      return res.status(404).json({ error: "Réunion introuvable" });
+      return res.status(404).json({ error: "R\u00E9union introuvable" });
     }
     
     const meeting = doc.data();
     const isCreator = meeting.createdBy === userId;
     
-    // Seul le créateur peut modifier les permissions
+    // Seul le cr\u00E9ateur peut modifier les permissions
     if (!isCreator) {
-      return res.status(403).json({ error: "Non autorisé" });
+      return res.status(403).json({ error: "Non autoris\u00E9" });
     }
     
-    // Stocker les permissions personnalisées dans Firestore
+    // Stocker les permissions personnalis\u00E9es dans Firestore
     const permissionsRef = db.collection("meetings").doc(meetingId).collection("permissions").doc(userId);
     await permissionsRef.set(permissions, { merge: true });
     
     res.json(permissions);
   } catch (error) {
-    console.error("❌ Erreur API PATCH /api/meeting/permissions:", error);
+    console.error("\u274C Erreur API PATCH /api/meeting/permissions:", error);
     res.status(500).json({ error: "Erreur serveur" });
   }
 });
@@ -3535,7 +3541,7 @@ wss.on("connection", (ws) => {
 
     try {
       const data = JSON.parse(message);
-      // Récupération de la propriété isVideo transmise par le client
+      // R\u00E9cup\u00E9ration de la propri\u00E9t\u00E9 isVideo transmise par le client
       const {
         type,
         userId,
@@ -3562,20 +3568,20 @@ wss.on("connection", (ws) => {
           if (cleanName) userDisplayNames.set(userId, cleanName);
         }
 
-        // VÉRIFICATION DE LA PRÉSENCE DANS LA MAP
+        // V\u00C9RIFICATION DE LA PR\u00C9SENCE DANS LA MAP
         if (users.has(userId)) {
           const existingUser = users.get(userId);
           const storedTokenData = userAuthTokens.get(userId);
 
-          // Vérifier le token d'authentification avec expiration
+          // V\u00E9rifier le token d'authentification avec expiration
           if (storedTokenData && !validateAuthToken(userId, authToken)) {
-            // Auto-réparation : si aucune session VIVANTE n'existe pour ce
-            // compte (socket null, fermé, ou CE socket-ci), ré-émettre un
+            // Auto-r\u00E9paration : si aucune session VIVANTE n'existe pour ce
+            // compte (socket null, ferm\u00E9, ou CE socket-ci), r\u00E9-\u00E9mettre un
             // token neuf au lieu d'enfermer le client dans un rejet infini.
-            // Un appareil au token périmé (vieille appli, stockage vidé,
-            // redéploiement Render) peut ainsi se réinscrire tout seul.
-            // La protection anti-usurpation est conservée : si une AUTRE
-            // socket vivante utilise déjà ce compte, le rejet reste ferme.
+            // Un appareil au token p\u00E9rim\u00E9 (vieille appli, stockage vid\u00E9,
+            // red\u00E9ploiement Render) peut ainsi se r\u00E9inscrire tout seul.
+            // La protection anti-usurpation est conserv\u00E9e : si une AUTRE
+            // socket vivante utilise d\u00E9j\u00E0 ce compte, le rejet reste ferme.
             const liveSocket =
               existingUser.ws && existingUser.ws.readyState === WebSocket.OPEN
                 ? existingUser.ws
@@ -3586,14 +3592,14 @@ wss.on("connection", (ws) => {
               const reissued = generateAuthToken(userId);
               userAuthTokens.set(userId, { token: reissued, createdAt: Date.now() });
               console.warn(
-                `🔁 Token inconnu/expiré pour ${userId} mais session inactive : ré-émission d'un token neuf`,
+                `\uD83D\uDD01 Token inconnu/expir\u00E9 pour ${userId} mais session inactive : r\u00E9-\u00E9mission d'un token neuf`,
               );
             } else {
-              console.warn(`⚠️ Token invalide ou expiré pour ${userId}, rejet de l'enregistrement (session active ailleurs)`);
+              console.warn(`\u26A0\uFE0F Token invalide ou expir\u00E9 pour ${userId}, rejet de l'enregistrement (session active ailleurs)`);
               ws.send(
                 JSON.stringify({
                   type: "registration-error",
-                  reason: "Token d'authentification invalide ou expiré",
+                  reason: "Token d'authentification invalide ou expir\u00E9",
                 }),
               );
               return;
@@ -3601,7 +3607,7 @@ wss.on("connection", (ws) => {
           }
 
           console.log(
-            `🔄 Utilisateur ${userId} déjà présent dans la Map. Mise à jour de la connexion...`,
+            `\uD83D\uDD04 Utilisateur ${userId} d\u00E9j\u00E0 pr\u00E9sent dans la Map. Mise \u00E0 jour de la connexion...`,
           );
 
           // Fermer l'ancien socket s'il existe et qu'il est encore actif
@@ -3610,28 +3616,28 @@ wss.on("connection", (ws) => {
             existingUser.ws.terminate();
           }
 
-          // Mise à jour : Nouveau socket + mise à jour du token
+          // Mise \u00E0 jour : Nouveau socket + mise \u00E0 jour du token
           users.set(userId, {
             ws: ws,
             pushToken: pushToken || existingUser.pushToken || null,
           });
           
-          // IMPORTANT: Définir ws.userId pour les vérifications ultérieures
+          // IMPORTANT: D\u00E9finir ws.userId pour les v\u00E9rifications ult\u00E9rieures
           ws.userId = userId;
         } else {
-          // Nouvel utilisateur : générer un token
+          // Nouvel utilisateur : g\u00E9n\u00E9rer un token
           const newToken = generateAuthToken(userId);
           userAuthTokens.set(userId, { token: newToken, createdAt: Date.now() });
 
           console.log(
-            `✨ Nouvel utilisateur enregistré dans la Map : ${userId} avec token`,
+            `\u2728 Nouvel utilisateur enregistr\u00E9 dans la Map : ${userId} avec token`,
           );
           users.set(userId, {
             ws: ws,
             pushToken: pushToken || null,
           });
 
-          // IMPORTANT: Définir ws.userId pour les vérifications ultérieures
+          // IMPORTANT: D\u00E9finir ws.userId pour les v\u00E9rifications ult\u00E9rieures
           ws.userId = userId;
         }
 
@@ -3640,20 +3646,20 @@ wss.on("connection", (ws) => {
         const currentToken = currentTokenData ? currentTokenData.token : null;
 
         console.log(
-          `👤 Statut : ${userId} | Token FCM : ${currentUser.pushToken || "Aucun"} | Token Auth : ${currentToken ? "existant" : "généré"}`,
+          `\uD83D\uDC64 Statut : ${userId} | Token FCM : ${currentUser.pushToken || "Aucun"} | Token Auth : ${currentToken ? "existant" : "g\u00E9n\u00E9r\u00E9"}`,
         );
         console.log(
-          "👥 Liste globale des utilisateurs enregistrés :",
+          "\uD83D\uDC65 Liste globale des utilisateurs enregistr\u00E9s :",
           Array.from(users.keys()),
         );
 
-        // Annuler le délai de grâce si l'utilisateur se reconnecte
+        // Annuler le d\u00E9lai de gr\u00E2ce si l'utilisateur se reconnecte
         roomManager.cancelGracePeriod(userId);
 
-        // IMPORTANT: Définir ws.userId pour les vérifications ultérieures
+        // IMPORTANT: D\u00E9finir ws.userId pour les v\u00E9rifications ult\u00E9rieures
         ws.userId = userId;
 
-        // Vérifier si l'utilisateur a des notifications de meeting en attente
+        // V\u00E9rifier si l'utilisateur a des notifications de meeting en attente
         if (typeof meetingManager !== 'undefined') {
           await meetingManager._checkPendingMeetingNotifications(userId);
         }
@@ -3668,7 +3674,7 @@ wss.on("connection", (ws) => {
         return;
       }
 
-      // 2. Fournir les iceServers TURN (credentials sécurisés)
+      // 2. Fournir les iceServers TURN (credentials s\u00E9curis\u00E9s)
       if (type === "get-ice-servers") {
         ws.send(
           JSON.stringify({
@@ -3679,12 +3685,12 @@ wss.on("connection", (ws) => {
         return;
       }
 
-      // 1. Mise à jour dans 'call-user' pour inclure le statut RINGING et le notId
+      // 1. Mise \u00E0 jour dans 'call-user' pour inclure le statut RINGING et le notId
       // Dans wss.on("message"):
       if (type === "call-user") {
         const targetUser = users.get(targetId);
         const targetWs = targetUser?.ws;
-        const callTypeLabel = isVideo ? "vidéo" : "audio";
+        const callTypeLabel = isVideo ? "vid\u00E9o" : "audio";
 
         const newCallId = `call_${Date.now()}_${ws.userId}`;
         const notificationId =
@@ -3743,7 +3749,7 @@ wss.on("connection", (ws) => {
         return;
       }
 
-      // 3. Récupérer l'offre SDP complète si l'application est ouverte via la notification FCM
+      // 3. R\u00E9cup\u00E9rer l'offre SDP compl\u00E8te si l'application est ouverte via la notification FCM
       if (type === "get-offer") {
         const callData = pendingCalls.get(callId);
         if (callData) {
@@ -3767,11 +3773,11 @@ wss.on("connection", (ws) => {
         return;
       }
 
-      // 4. Transmettre la réponse (B -> A)
-      // Envoyé par : B (celui qui répond) -> Reçu par : A (l'appelant)
-      // Pourquoi : Transmettre la réponse SDP à l'appelant
+      // 4. Transmettre la r\u00E9ponse (B -> A)
+      // Envoy\u00E9 par : B (celui qui r\u00E9pond) -> Re\u00E7u par : A (l'appelant)
+      // Pourquoi : Transmettre la r\u00E9ponse SDP \u00E0 l'appelant
       if (type === "answer-call") {
-        // Retrouver l'appel associé et passer son statut à ACCEPTED
+        // Retrouver l'appel associ\u00E9 et passer son statut \u00E0 ACCEPTED
         for (const [cId, callData] of pendingCalls.entries()) {
           if (callData.from === targetId || callData.targetId === ws.userId) {
             callData.status = "ACCEPTED";
@@ -3785,16 +3791,16 @@ wss.on("connection", (ws) => {
             JSON.stringify({
               type: "call-answered",
               answer: answer,
-              from: ws.userId, // Ajout de l'identifiant de l'expéditeur
+              from: ws.userId, // Ajout de l'identifiant de l'exp\u00E9diteur
             }),
           );
         }
         return;
       }
 
-      // 5. Échanger les candidats ICE
-      // Envoyé par : A ou B -> Reçu par : l'autre participant
-      // Pourquoi : Relayer les candidats ICE pour établir la connexion WebRTC
+      // 5. \u00C9changer les candidats ICE
+      // Envoy\u00E9 par : A ou B -> Re\u00E7u par : l'autre participant
+      // Pourquoi : Relayer les candidats ICE pour \u00E9tablir la connexion WebRTC
       if (type === "ice-candidate") {
         const targetWs = users.get(targetId)?.ws;
         if (targetWs && targetWs.readyState === WebSocket.OPEN) {
@@ -3802,7 +3808,7 @@ wss.on("connection", (ws) => {
             JSON.stringify({
               type: "ice-candidate",
               candidate: candidate,
-              from: ws.userId, // Ajout de l'identifiant de l'expéditeur
+              from: ws.userId, // Ajout de l'identifiant de l'exp\u00E9diteur
             }),
           );
         }
@@ -3825,13 +3831,13 @@ wss.on("connection", (ws) => {
 
       // 7. Fin d'un appel
       if (type === "call-end") {
-        // Recherche si l'appel était toujours au statut RINGING lors du raccrochage
+        // Recherche si l'appel \u00E9tait toujours au statut RINGING lors du raccrochage
         for (const [cId, callData] of pendingCalls.entries()) {
           if (callData.from === ws.userId && callData.targetId === targetId) {
             if (callData.status === "RINGING") {
               const targetUser = users.get(targetId);
               if (targetUser && targetUser.pushToken) {
-                // Envoi de la notification d'appel manqué avec le même notId pour remplacer l'ancienne
+                // Envoi de la notification d'appel manqu\u00E9 avec le m\u00EAme notId pour remplacer l'ancienne
                 envoyerNotificationAppelManque(
                   targetUser.pushToken,
                   ws.userId,
@@ -3859,8 +3865,8 @@ wss.on("connection", (ws) => {
       }
 
       // 8. Restart ICE
-      // Envoyé par : A ou B -> Reçu par : l'autre participant
-      // Pourquoi : Relancer la négociation ICE suite à un changement de réseau
+      // Envoy\u00E9 par : A ou B -> Re\u00E7u par : l'autre participant
+      // Pourquoi : Relancer la n\u00E9gociation ICE suite \u00E0 un changement de r\u00E9seau
       if (type === "restart-offer") {
         const targetWs = users.get(targetId)?.ws;
         if (targetWs && targetWs.readyState === WebSocket.OPEN) {
@@ -3868,18 +3874,18 @@ wss.on("connection", (ws) => {
             JSON.stringify({
               type: "restart-offer",
               offer: offer,
-              from: ws.userId, // Ajout de l'identifiant de l'expéditeur
+              from: ws.userId, // Ajout de l'identifiant de l'exp\u00E9diteur
               isVideo: data.isVideo,
-              isVideoUpgrade: data.isVideoUpgrade, // Relayé pour gérer la transition audio → vidéo
+              isVideoUpgrade: data.isVideoUpgrade, // Relay\u00E9 pour g\u00E9rer la transition audio \u2192 vid\u00E9o
             }),
           );
         }
         return;
       }
 
-      // 9. Partage d'écran (1-à-1)
-      // Envoyé par : A ou B -> Reçu par : l'autre participant
-      // Pourquoi : Relayer l'état du partage d'écran
+      // 9. Partage d'\u00E9cran (1-\u00E0-1)
+      // Envoy\u00E9 par : A ou B -> Re\u00E7u par : l'autre participant
+      // Pourquoi : Relayer l'\u00E9tat du partage d'\u00E9cran
       if (type === "screen-share-state") {
         const targetWs = users.get(targetId)?.ws;
         if (targetWs && targetWs.readyState === WebSocket.OPEN) {
@@ -3894,9 +3900,9 @@ wss.on("connection", (ws) => {
         return;
       }
 
-      // 10. Like pour appel vidéo 1-à-1
-      // Envoyé par : A ou B -> Reçu par : l'autre participant
-      // Pourquoi : Relayer les likes pendant les appels vidéo
+      // 10. Like pour appel vid\u00E9o 1-\u00E0-1
+      // Envoy\u00E9 par : A ou B -> Re\u00E7u par : l'autre participant
+      // Pourquoi : Relayer les likes pendant les appels vid\u00E9o
       if (type === "call-like") {
         const targetWs = users.get(targetId)?.ws;
         if (targetWs && targetWs.readyState === WebSocket.OPEN) {
@@ -3907,32 +3913,32 @@ wss.on("connection", (ws) => {
               userId: ws.userId,
             }),
           );
-          console.log(`[LIKE-1TO1] Like relayé de ${ws.userId} vers ${targetId}`);
+          console.log(`[LIKE-1TO1] Like relay\u00E9 de ${ws.userId} vers ${targetId}`);
         }
         return;
       }
 
       // =========================================================
-      // APPEL DE GROUPE — Gestion des messages de groupe (Style WhatsApp)
+      // APPEL DE GROUPE \u2014 Gestion des messages de groupe (Style WhatsApp)
       // =========================================================
 
-      // 9. Création d'une salle d'appel de groupe
-      // Envoyé par : Créateur -> Reçu par : Créateur (confirmation) + Invités (invitation)
-      // Pourquoi : Créer une nouvelle salle et inviter les participants simultanément
+      // 9. Cr\u00E9ation d'une salle d'appel de groupe
+      // Envoy\u00E9 par : Cr\u00E9ateur -> Re\u00E7u par : Cr\u00E9ateur (confirmation) + Invit\u00E9s (invitation)
+      // Pourquoi : Cr\u00E9er une nouvelle salle et inviter les participants simultan\u00E9ment
       if (type === "group-create") {
         try {
           const { isVideo, invitedIds } = data;
 
-          console.log(`[GROUPE] group-create reçu de ${ws.userId || "?"} avec invitedIds:`, invitedIds);
+          console.log(`[GROUPE] group-create re\u00E7u de ${ws.userId || "?"} avec invitedIds:`, invitedIds);
 
-          // a. Vérifier que ws.userId est défini (utilisateur enregistré via register-user)
+          // a. V\u00E9rifier que ws.userId est d\u00E9fini (utilisateur enregistr\u00E9 via register-user)
           if (!ws.userId) {
-            console.error(`[GROUPE] group-create refusé : utilisateur non enregistré`);
+            console.error(`[GROUPE] group-create refus\u00E9 : utilisateur non enregistr\u00E9`);
             ws.send(
               JSON.stringify({
                 type: "group-error",
                 roomId: null,
-                reason: "Non enregistré",
+                reason: "Non enregistr\u00E9",
               }),
             );
             return;
@@ -3940,7 +3946,7 @@ wss.on("connection", (ws) => {
 
           // b. Valider invitedIds : Array.isArray && length > 0
           if (!Array.isArray(invitedIds) || invitedIds.length === 0) {
-            console.error(`[GROUPE] group-create refusé : invitedIds invalide`);
+            console.error(`[GROUPE] group-create refus\u00E9 : invitedIds invalide`);
             ws.send(
               JSON.stringify({
                 type: "group-error",
@@ -3953,17 +3959,17 @@ wss.on("connection", (ws) => {
 
           // c. createRoom(ws.userId, isVideo)
           const room = roomManager.createRoom(ws.userId, isVideo);
-          console.log(`[GROUPE] Salle créée : ${room.roomId}`);
+          console.log(`[GROUPE] Salle cr\u00E9\u00E9e : ${room.roomId}`);
 
           // d. invite(roomId, invitedIds, ws.userId) AVANT de construire le roster
           const inviteResults = roomManager.invite(room.roomId, invitedIds, ws.userId);
-          console.log(`[GROUPE] Résultats invitation :`, inviteResults);
+          console.log(`[GROUPE] R\u00E9sultats invitation :`, inviteResults);
 
-          // e. getRoster(roomId) → roster COMPLET (créateur JOINED + invités RINGING)
+          // e. getRoster(roomId) \u2192 roster COMPLET (cr\u00E9ateur JOINED + invit\u00E9s RINGING)
           const roster = roomManager.getRoster(room.roomId);
           console.log(`[GROUPE] Roster complet :`, roster);
 
-          // f. Envoyer IMMÉDIATEMENT au créateur, AVANT toute notif push
+          // f. Envoyer IMM\u00C9DIATEMENT au cr\u00E9ateur, AVANT toute notif push
           ws.send(
             JSON.stringify({
               type: "group-created",
@@ -3971,9 +3977,9 @@ wss.on("connection", (ws) => {
               roster,
             }),
           );
-          console.log(`[GROUPE] group-created envoyé au créateur ${ws.userId}`);
+          console.log(`[GROUPE] group-created envoy\u00E9 au cr\u00E9ateur ${ws.userId}`);
 
-          // g. Ensuite seulement : boucle invitations (ws ouvert → group-invite, sinon pushToken → push, sinon group-error)
+          // g. Ensuite seulement : boucle invitations (ws ouvert \u2192 group-invite, sinon pushToken \u2192 push, sinon group-error)
           for (const result of inviteResults) {
             if (result.success) {
               const invitedUser = users.get(result.userId);
@@ -3987,23 +3993,23 @@ wss.on("connection", (ws) => {
                     roster,
                   }),
                 );
-                console.log(`[GROUPE] group-invite envoyé à ${result.userId} (WebSocket)`);
+                console.log(`[GROUPE] group-invite envoy\u00E9 \u00E0 ${result.userId} (WebSocket)`);
               } else if (invitedUser?.pushToken) {
                 // Utilisateur hors-ligne : envoyer notification Push
                 const notId = Math.floor(100000 + Math.random() * 900000);
                 await envoyerNotificationPush(
                   invitedUser.pushToken,
                   ws.userId,
-                  `Appel ${isVideo ? "vidéo" : "audio"} de groupe`,
+                  `Appel ${isVideo ? "vid\u00E9o" : "audio"} de groupe`,
                   ws.userId,
                   room.roomId,
                   isVideo,
                   notId,
                   "group-invite",
                 );
-                console.log(`[GROUPE] notification push envoyée à ${result.userId}`);
+                console.log(`[GROUPE] notification push envoy\u00E9e \u00E0 ${result.userId}`);
               } else {
-                // Ni connecté ni token FCM → introuvable
+                // Ni connect\u00E9 ni token FCM \u2192 introuvable
                 ws.send(
                   JSON.stringify({
                     type: "group-error",
@@ -4013,8 +4019,8 @@ wss.on("connection", (ws) => {
                 );
                 console.log(`[GROUPE] utilisateur introuvable : ${result.userId}`);
               }
-            } else if (result.reason === "Occupé") {
-              // h. Pour reason === "Occupé" → envoyer group-busy au créateur
+            } else if (result.reason === "Occup\u00E9") {
+              // h. Pour reason === "Occup\u00E9" \u2192 envoyer group-busy au cr\u00E9ateur
               ws.send(
                 JSON.stringify({
                   type: "group-busy",
@@ -4022,11 +4028,11 @@ wss.on("connection", (ws) => {
                   userId: result.userId,
                 }),
               );
-              console.log(`[GROUPE] utilisateur occupé : ${result.userId}`);
+              console.log(`[GROUPE] utilisateur occup\u00E9 : ${result.userId}`);
             }
           }
         } catch (error) {
-          // i. Tout le handler dans un try/catch : en cas d'exception, envoyer group-error au créateur
+          // i. Tout le handler dans un try/catch : en cas d'exception, envoyer group-error au cr\u00E9ateur
           console.error(`[GROUPE] Erreur dans group-create :`, error);
           ws.send(
             JSON.stringify({
@@ -4039,31 +4045,31 @@ wss.on("connection", (ws) => {
         return;
       }
 
-      // 10. Ajouter des participants à une salle existante
-      // Envoyé par : Participant JOINED -> Reçu par : Nouveaux invités (invitation)
+      // 10. Ajouter des participants \u00E0 une salle existante
+      // Envoy\u00E9 par : Participant JOINED -> Re\u00E7u par : Nouveaux invit\u00E9s (invitation)
       // Pourquoi : Permettre d'ajouter des personnes pendant l'appel
       if (type === "group-add") {
         try {
           const { roomId, invitedIds } = data;
 
-          console.log(`[GROUPE] group-add reçu de ${ws.userId || "?"} pour salle ${roomId} avec invitedIds:`, invitedIds);
+          console.log(`[GROUPE] group-add re\u00E7u de ${ws.userId || "?"} pour salle ${roomId} avec invitedIds:`, invitedIds);
 
-          // Vérifier que l'émetteur est JOINED dans la salle
+          // V\u00E9rifier que l'\u00E9metteur est JOINED dans la salle
           if (!roomManager.isJoinedInRoom(roomId, ws.userId)) {
-            console.error(`[GROUPE] group-add refusé : ${ws.userId || "?"} n'est pas JOINED dans ${roomId}`);
+            console.error(`[GROUPE] group-add refus\u00E9 : ${ws.userId || "?"} n'est pas JOINED dans ${roomId}`);
             ws.send(
               JSON.stringify({
                 type: "group-error",
                 roomId,
-                reason: "Non autorisé",
+                reason: "Non autoris\u00E9",
               }),
             );
             return;
           }
 
-          // Validation : invitedIds doit être un tableau non vide
+          // Validation : invitedIds doit \u00EAtre un tableau non vide
           if (!Array.isArray(invitedIds) || invitedIds.length === 0) {
-            console.error(`[GROUPE] group-add refusé : invitedIds invalide`);
+            console.error(`[GROUPE] group-add refus\u00E9 : invitedIds invalide`);
             ws.send(
               JSON.stringify({
                 type: "group-error",
@@ -4076,7 +4082,7 @@ wss.on("connection", (ws) => {
 
           const room = roomManager.rooms.get(roomId);
           if (!room) {
-            console.error(`[GROUPE] group-add refusé : salle ${roomId} introuvable`);
+            console.error(`[GROUPE] group-add refus\u00E9 : salle ${roomId} introuvable`);
             ws.send(
               JSON.stringify({
                 type: "group-error",
@@ -4087,9 +4093,9 @@ wss.on("connection", (ws) => {
             return;
           }
 
-          // Inviter AVANT de lire le roster → roster complet
+          // Inviter AVANT de lire le roster \u2192 roster complet
           const inviteResults = roomManager.invite(roomId, invitedIds, ws.userId);
-          console.log(`[GROUPE] Résultats invitation (group-add) :`, inviteResults);
+          console.log(`[GROUPE] R\u00E9sultats invitation (group-add) :`, inviteResults);
 
           const roster = roomManager.getRoster(roomId);
           console.log(`[GROUPE] Roster complet (group-add) :`, roster);
@@ -4108,22 +4114,22 @@ wss.on("connection", (ws) => {
                     roster,
                   }),
                 );
-                console.log(`[GROUPE] group-invite envoyé à ${result.userId} (WebSocket)`);
+                console.log(`[GROUPE] group-invite envoy\u00E9 \u00E0 ${result.userId} (WebSocket)`);
               } else if (invitedUser?.pushToken) {
                 const notId = Math.floor(100000 + Math.random() * 900000);
                 await envoyerNotificationPush(
                   invitedUser.pushToken,
                   ws.userId,
-                  `Appel ${room.isVideo ? "vidéo" : "audio"} de groupe`,
+                  `Appel ${room.isVideo ? "vid\u00E9o" : "audio"} de groupe`,
                   ws.userId,
                   roomId,
                   room.isVideo,
                   notId,
                   "group-invite",
                 );
-                console.log(`[GROUPE] notification push envoyée à ${result.userId}`);
+                console.log(`[GROUPE] notification push envoy\u00E9e \u00E0 ${result.userId}`);
               } else {
-                // Ni connecté ni token FCM → introuvable
+                // Ni connect\u00E9 ni token FCM \u2192 introuvable
                 ws.send(
                   JSON.stringify({
                     type: "group-error",
@@ -4133,7 +4139,7 @@ wss.on("connection", (ws) => {
                 );
                 console.log(`[GROUPE] utilisateur introuvable : ${result.userId}`);
               }
-            } else if (result.reason === "Occupé") {
+            } else if (result.reason === "Occup\u00E9") {
               ws.send(
                 JSON.stringify({
                   type: "group-busy",
@@ -4141,7 +4147,7 @@ wss.on("connection", (ws) => {
                   userId: result.userId,
                 }),
               );
-              console.log(`[GROUPE] utilisateur occupé : ${result.userId}`);
+              console.log(`[GROUPE] utilisateur occup\u00E9 : ${result.userId}`);
             }
           }
         } catch (error) {
@@ -4157,15 +4163,15 @@ wss.on("connection", (ws) => {
         return;
       }
 
-      // 11. Rejoindre une salle (accepter l'invitation ou rejoindre après refus)
-      // Envoyé par : Invité -> Reçu par : Invité (confirmation) + Autres JOINED (roster)
+      // 11. Rejoindre une salle (accepter l'invitation ou rejoindre apr\u00E8s refus)
+      // Envoy\u00E9 par : Invit\u00E9 -> Re\u00E7u par : Invit\u00E9 (confirmation) + Autres JOINED (roster)
       // Pourquoi : Accepter une invitation ou rejoindre une salle active
       if (type === "group-join") {
         const { roomId } = data;
 
-        // Vérifier que la salle existe
-        // Après un redémarrage, restaurer une salle live depuis Firestore si le
-        // client se reconnecte avant la restauration générale au démarrage.
+        // V\u00E9rifier que la salle existe
+        // Apr\u00E8s un red\u00E9marrage, restaurer une salle live depuis Firestore si le
+        // client se reconnecte avant la restauration g\u00E9n\u00E9rale au d\u00E9marrage.
         let room = roomManager.rooms.get(roomId);
         if (!room && typeof roomId === "string" && roomId.startsWith("room_meeting_")) {
           const meetingId = roomId.slice("room_meeting_".length);
@@ -4174,20 +4180,20 @@ wss.on("connection", (ws) => {
             if (meetingDoc.exists) {
               const meeting = meetingDoc.data();
               if (meeting.status === "live" && meeting.roomId === roomId && meeting.endsAt > Date.now()) {
-                // Plusieurs personnes peuvent revenir simultanément : réutiliser
-                // la salle créée par la première requête arrivée après la lecture.
+                // Plusieurs personnes peuvent revenir simultan\u00E9ment : r\u00E9utiliser
+                // la salle cr\u00E9\u00E9e par la premi\u00E8re requ\u00EAte arriv\u00E9e apr\u00E8s la lecture.
                 room = roomManager.rooms.get(roomId) ||
                   roomManager.createMeetingRoom(meetingId, meeting.isVideo, meeting.endsAt);
-                console.log(`[MEETING] Salle live restaurée à la demande: ${roomId}`);
+                console.log(`[MEETING] Salle live restaur\u00E9e \u00E0 la demande: ${roomId}`);
               }
             }
           } catch (error) {
-            console.error(`[MEETING] Échec restauration salle ${roomId}:`, error);
+            console.error(`[MEETING] \u00C9chec restauration salle ${roomId}:`, error);
           }
         }
-        // Restaurer une salle d'ATTENTE après redémarrage : seule la salle
-        // live était restaurée, la room_waiting_* devenait introuvable =>
-        // les visiteurs reconnectés ne rejoignaient plus la salle et ne
+        // Restaurer une salle d'ATTENTE apr\u00E8s red\u00E9marrage : seule la salle
+        // live \u00E9tait restaur\u00E9e, la room_waiting_* devenait introuvable =>
+        // les visiteurs reconnect\u00E9s ne rejoignaient plus la salle et ne
         // se voyaient plus entre eux (aucun roster => aucune offre WebRTC).
         if (!room && typeof roomId === "string" && roomId.startsWith("room_waiting_")) {
           const meetingId = roomId.slice("room_waiting_".length);
@@ -4200,19 +4206,19 @@ wss.on("connection", (ws) => {
                 if (!room) {
                   roomManager.rooms.set(roomId, { roomId, creatorId: null, isVideo: !!meeting.isVideo, isMeeting: true, isWaitingRoom: true, createdAt: Date.now(), endsAt: meeting.endsAt || (Date.now() + 24 * 3600 * 1000), participants: new Map() });
                   room = roomManager.rooms.get(roomId);
-                  console.log(`[MEETING] Salle d'attente restaurée à la demande: ${roomId}`);
+                  console.log(`[MEETING] Salle d'attente restaur\u00E9e \u00E0 la demande: ${roomId}`);
                 }
               }
             }
           } catch (error) {
-            console.error(`[MEETING] Échec restauration salle d'attente ${roomId}:`, error);
+            console.error(`[MEETING] \u00C9chec restauration salle d'attente ${roomId}:`, error);
           }
         }
         if (!room) {
           ws.send(JSON.stringify({
             type: "group-error",
             roomId,
-            reason: "Salle introuvable ou réunion terminée",
+            reason: "Salle introuvable ou r\u00E9union termin\u00E9e",
           }));
           return;
         }
@@ -4242,21 +4248,21 @@ wss.on("connection", (ws) => {
         }
         if (roomManager.isUserInAnyRoom(ws.userId) && !room.participants.has(ws.userId)) {
           if (!room.isWaitingRoom) {
-            // Salle de groupe / réunion live : conflit réel, on refuse.
+            // Salle de groupe / r\u00E9union live : conflit r\u00E9el, on refuse.
             ws.send(
               JSON.stringify({
                 type: "group-error",
                 roomId,
-                reason: "Occupé",
+                reason: "Occup\u00E9",
               }),
             );
             return;
           }
-          // Salle d'ATTENTE : une appartenance résiduelle (reconnexion WebSocket,
-          // crash, room RAM non nettoyée) ne doit PAS empêcher le join, sinon
+          // Salle d'ATTENTE : une appartenance r\u00E9siduelle (reconnexion WebSocket,
+          // crash, room RAM non nettoy\u00E9e) ne doit PAS emp\u00EAcher le join, sinon
           // les visiteurs n'obtiennent jamais de roster et ne se voient pas
-          // (aucune offre WebRTC échangée). On purge les autres salles.
-          console.log(`[GROUP] ${ws.userId} nettoyage présence obsolète avant join salle d'attente ${roomId}`);
+          // (aucune offre WebRTC \u00E9chang\u00E9e). On purge les autres salles.
+          console.log(`[GROUP] ${ws.userId} nettoyage pr\u00E9sence obsol\u00E8te avant join salle d'attente ${roomId}`);
           roomManager.leaveUserFromOtherRooms(ws.userId, roomId);
         }
 
@@ -4273,7 +4279,7 @@ wss.on("connection", (ws) => {
           return;
         }
 
-        // Répondre au participant avec le roster
+        // R\u00E9pondre au participant avec le roster
         const roster = roomManager.getRoster(roomId);
         ws.send(
           JSON.stringify({
@@ -4283,7 +4289,7 @@ wss.on("connection", (ws) => {
           }),
         );
 
-        // Notifier les autres participants de l'arrivée (pour Meeting)
+        // Notifier les autres participants de l'arriv\u00E9e (pour Meeting)
         const meetingRoom = roomManager.rooms.get(roomId);
         if (meetingRoom) {
           for (const [participantId, participant] of meetingRoom.participants) {
@@ -4302,7 +4308,7 @@ wss.on("connection", (ws) => {
       }
 
       // 12. Refuser une invitation
-      // Envoyé par : Invité -> Reçu par : Tous JOINED (roster mis à jour)
+      // Envoy\u00E9 par : Invit\u00E9 -> Re\u00E7u par : Tous JOINED (roster mis \u00E0 jour)
       // Pourquoi : Refuser une invitation sans fermer l'appel pour les autres
       if (type === "group-decline") {
         const { roomId } = data;
@@ -4321,12 +4327,12 @@ wss.on("connection", (ws) => {
       }
 
       // 13. Quitter une salle
-      // Envoyé par : Participant JOINED -> Reçu par : Tous JOINED (roster mis à jour)
+      // Envoy\u00E9 par : Participant JOINED -> Re\u00E7u par : Tous JOINED (roster mis \u00E0 jour)
       // Pourquoi : Quitter l'appel sans couper pour les autres
       if (type === "group-leave") {
         const { roomId } = data;
 
-        // Vérifier que l'utilisateur est JOINED dans la salle
+        // V\u00E9rifier que l'utilisateur est JOINED dans la salle
         if (!roomManager.isJoinedInRoom(roomId, ws.userId)) {
           ws.send(
             JSON.stringify({
@@ -4349,7 +4355,7 @@ wss.on("connection", (ws) => {
           );
         }
 
-        // Notifier les autres participants du départ (pour Meeting)
+        // Notifier les autres participants du d\u00E9part (pour Meeting)
         const room = roomManager.rooms.get(roomId);
         if (room) {
           for (const [participantId, participant] of room.participants) {
@@ -4366,8 +4372,8 @@ wss.on("connection", (ws) => {
       }
 
       // 14. Demander les informations d'une salle (application ouverte via notification)
-      // Envoyé par : Utilisateur -> Reçu par : Utilisateur (infos) ou group-ended (si fermée)
-      // Pourquoi : Récupérer les infos de la salle quand l'app est ouverte via notification
+      // Envoy\u00E9 par : Utilisateur -> Re\u00E7u par : Utilisateur (infos) ou group-ended (si ferm\u00E9e)
+      // Pourquoi : R\u00E9cup\u00E9rer les infos de la salle quand l'app est ouverte via notification
       if (type === "group-get-info") {
         const { roomId } = data;
 
@@ -4377,7 +4383,7 @@ wss.on("connection", (ws) => {
             JSON.stringify({
               type: "group-ended",
               roomId,
-              reason: "Salle fermée",
+              reason: "Salle ferm\u00E9e",
             }),
           );
           return;
@@ -4396,20 +4402,20 @@ wss.on("connection", (ws) => {
       }
 
       // 15. Signal WebRTC entre participants d'un groupe
-      // Envoyé par : Participant A JOINED -> Reçu par : Participant B JOINED
+      // Envoy\u00E9 par : Participant A JOINED -> Re\u00E7u par : Participant B JOINED
       // Pourquoi : Relayer les signaux WebRTC (offer, answer, ICE candidate) entre participants
       if (type === "group-signal") {
         const { roomId, targetId, payload } = data;
 
-        // Vérifier que l'expéditeur est JOINED dans la salle
+        // V\u00E9rifier que l'exp\u00E9diteur est JOINED dans la salle
         if (!roomManager.isJoinedInRoom(roomId, ws.userId)) {
-          console.warn(`⚠️ Utilisateur ${ws.userId} n'est pas JOINED dans la salle ${roomId}`);
+          console.warn(`\u26A0\uFE0F Utilisateur ${ws.userId} n'est pas JOINED dans la salle ${roomId}`);
           return;
         }
 
-        // Vérifier que le destinataire est JOINED dans la salle
+        // V\u00E9rifier que le destinataire est JOINED dans la salle
         if (!roomManager.isJoinedInRoom(roomId, targetId)) {
-          console.warn(`⚠️ Destinataire ${targetId} n'est pas JOINED dans la salle ${roomId}`);
+          console.warn(`\u26A0\uFE0F Destinataire ${targetId} n'est pas JOINED dans la salle ${roomId}`);
           return;
         }
 
@@ -4429,23 +4435,23 @@ wss.on("connection", (ws) => {
       }
 
       // 16. Like entre participants d'un groupe
-      // Envoyé par : Participant A JOINED -> Reçu par : Tous les participants JOINED (sauf expéditeur)
-      // Pourquoi : Permettre aux participants d'envoyer des likes (❤️) pendant l'appel
+      // Envoy\u00E9 par : Participant A JOINED -> Re\u00E7u par : Tous les participants JOINED (sauf exp\u00E9diteur)
+      // Pourquoi : Permettre aux participants d'envoyer des likes (\u2764\uFE0F) pendant l'appel
       if (type === "group-like") {
         const { roomId, emoji, userId } = data;
 
-        console.log(`[LIKE] group-like reçu de ${userId} dans salle ${roomId}: ${emoji}`);
+        console.log(`[LIKE] group-like re\u00E7u de ${userId} dans salle ${roomId}: ${emoji}`);
 
-        // Vérifier que l'expéditeur est JOINED dans la salle
+        // V\u00E9rifier que l'exp\u00E9diteur est JOINED dans la salle
         if (!roomManager.isJoinedInRoom(roomId, ws.userId)) {
-          console.warn(`⚠️ [LIKE] Utilisateur ${ws.userId} n'est pas JOINED dans la salle ${roomId}`);
+          console.warn(`\u26A0\uFE0F [LIKE] Utilisateur ${ws.userId} n'est pas JOINED dans la salle ${roomId}`);
           return;
         }
 
-        // Relayer le like à tous les participants JOINED de la salle (sauf l'expéditeur)
+        // Relayer le like \u00E0 tous les participants JOINED de la salle (sauf l'exp\u00E9diteur)
         const room = roomManager.rooms.get(roomId);
         if (!room) {
-          console.warn(`⚠️ [LIKE] Salle ${roomId} introuvable`);
+          console.warn(`\u26A0\uFE0F [LIKE] Salle ${roomId} introuvable`);
           return;
         }
 
@@ -4461,7 +4467,7 @@ wss.on("connection", (ws) => {
                   userId,
                 }),
               );
-              console.log(`✅ [LIKE] Like relayé à ${participantId}`);
+              console.log(`\u2705 [LIKE] Like relay\u00E9 \u00E0 ${participantId}`);
             }
           }
         }
@@ -4469,18 +4475,18 @@ wss.on("connection", (ws) => {
       }
 
       // =========================================================
-      // RÉUNIONS PLANIFIÉES — Gestion des messages meeting-*
+      // R\u00C9UNIONS PLANIFI\u00C9ES \u2014 Gestion des messages meeting-*
       // =========================================================
 
-      // 16. Créer une réunion planifiée
-      // Envoyé par : Utilisateur -> Reçu par : Utilisateur (confirmation)
-      // Pourquoi : Créer une réunion planifiée avec un code partageable
+      // 16. Cr\u00E9er une r\u00E9union planifi\u00E9e
+      // Envoy\u00E9 par : Utilisateur -> Re\u00E7u par : Utilisateur (confirmation)
+      // Pourquoi : Cr\u00E9er une r\u00E9union planifi\u00E9e avec un code partageable
       if (type === "meeting-create") {
         try {
-          // Validation des données
+          // Validation des donn\u00E9es
           const validation = validateMeetingMessage(data, "meeting-create");
           if (!validation.valid) {
-            console.warn(`[MEETING] meeting-create refusé : ${validation.reason}`);
+            console.warn(`[MEETING] meeting-create refus\u00E9 : ${validation.reason}`);
             ws.send(
               JSON.stringify({
                 type: "meeting-error",
@@ -4492,15 +4498,15 @@ wss.on("connection", (ws) => {
 
           const { title, description, scheduledAt, durationMin, isVideo, participants, accessPolicy } = data;
 
-          // Idempotence : rejeu d'une demande déjà servie (reconnexion client)
-          // -> réenvoyer la MÊME réponse au lieu de créer une 2e réunion.
+          // Idempotence : rejeu d'une demande d\u00E9j\u00E0 servie (reconnexion client)
+          // -> r\u00E9envoyer la M\u00CAME r\u00E9ponse au lieu de cr\u00E9er une 2e r\u00E9union.
           const createRequestId = typeof data.requestId === "string" ? data.requestId.slice(0, 64) : null;
           if (createRequestId) {
             pruneRecentMeetingCreates();
             const dedupKey = `${ws.userId}:${createRequestId}`;
             const previous = recentMeetingCreates.get(dedupKey);
             if (previous && previous.response) {
-              console.log(`[MEETING] meeting-create rejoué par ${ws.userId} (requestId connu) : réenvoi de la réponse d'origine`);
+              console.log(`[MEETING] meeting-create rejou\u00E9 par ${ws.userId} (requestId connu) : r\u00E9envoi de la r\u00E9ponse d'origine`);
               ws.send(JSON.stringify(previous.response));
               return;
             }
@@ -4514,44 +4520,44 @@ wss.on("connection", (ws) => {
               track && typeof track.dataUrl === "string" && /^data:audio\/[a-zA-Z0-9.+-]+;base64,/.test(track.dataUrl)
             );
             if (!validWaitingMusic) {
-              ws.send(JSON.stringify({ type: "meeting-error", reason: "La liste audio est invalide ou trop volumineuse pour être transmise" }));
+              ws.send(JSON.stringify({ type: "meeting-error", reason: "La liste audio est invalide ou trop volumineuse pour \u00EAtre transmise" }));
               return;
             }
             try {
-              // Décodage UNE fois ici : après ce point le serveur ne manipule
+              // D\u00E9codage UNE fois ici : apr\u00E8s ce point le serveur ne manipule
               // plus jamais les dataUrls (le binaire ne circule plus en WS).
               decodedWaitingMusic = decodeWaitingMusicTracks(waitingMusicTracks);
             } catch (e) {
-              // ANTI-BLOCAGE : la musique ne doit JAMAIS empêcher la création
-              // de la réunion (régression signalée : 3 morceaux => meeting-create
-              // rejeté). On ignore la playlist et on prévient l'hôte.
+              // ANTI-BLOCAGE : la musique ne doit JAMAIS emp\u00EAcher la cr\u00E9ation
+              // de la r\u00E9union (r\u00E9gression signal\u00E9e : 3 morceaux => meeting-create
+              // rejet\u00E9). On ignore la playlist et on pr\u00E9vient l'h\u00F4te.
               decodedWaitingMusic = null;
               waitingMusicSkipped = e.message === "too-large"
-                ? "Musique d'attente ignorée : liste trop volumineuse (max 100 Mo au total)"
-                : "Musique d'attente ignorée : un des morceaux est invalide";
+                ? "Musique d'attente ignor\u00E9e : liste trop volumineuse (max 100 Mo au total)"
+                : "Musique d'attente ignor\u00E9e : un des morceaux est invalide";
               console.warn(`[MEETING] ${waitingMusicSkipped}`);
             }
           }
 
-          console.log(`[MEETING] meeting-create reçu de ${ws.userId || "?"} accessPolicy=${accessPolicy || "direct"}`);
+          console.log(`[MEETING] meeting-create re\u00E7u de ${ws.userId || "?"} accessPolicy=${accessPolicy || "direct"}`);
 
           if (!ws.userId) {
-            console.error(`[MEETING] meeting-create refusé : utilisateur non enregistré`);
+            console.error(`[MEETING] meeting-create refus\u00E9 : utilisateur non enregistr\u00E9`);
             ws.send(
               JSON.stringify({
                 type: "meeting-error",
-                reason: "Non enregistré",
+                reason: "Non enregistr\u00E9",
               }),
             );
             return;
           }
 
-          // Sanitiser les chaînes
+          // Sanitiser les cha\u00EEnes
           const sanitizedTitle = sanitizeString(title, 100);
           const sanitizedDescription = description ? sanitizeString(description, 500) : "";
           const policy = (accessPolicy === "approval") ? "approval" : "direct";
 
-          // Créer la réunion
+          // Cr\u00E9er la r\u00E9union
           const meeting = await meetingManager.create({
             title: sanitizedTitle,
             description: sanitizedDescription,
@@ -4561,9 +4567,10 @@ wss.on("connection", (ws) => {
             createdBy: ws.userId,
             participants: participants || [],
             accessPolicy: policy,
+            isInstant: data.instant === true,
           });
 
-          // Vérifier si la création a réussi
+          // V\u00E9rifier si la cr\u00E9ation a r\u00E9ussi
           if (meeting.success === false) {
             ws.send(
               JSON.stringify({
@@ -4571,7 +4578,7 @@ wss.on("connection", (ws) => {
                 reason: meeting.reason,
               }),
             );
-            console.log(`[MEETING] meeting-create refusé: ${meeting.reason}`);
+            console.log(`[MEETING] meeting-create refus\u00E9: ${meeting.reason}`);
             return;
           }
 
@@ -4594,21 +4601,21 @@ wss.on("connection", (ws) => {
             endsAt: meeting.endsAt,
             durationMin: meeting.durationMin,
             isVideo: meeting.isVideo,
-            // Musique ignorée (trop volumineuse/invalide) : la réunion existe
-            // quand même, l'hôte est simplement informé.
+            // Musique ignor\u00E9e (trop volumineuse/invalide) : la r\u00E9union existe
+            // quand m\u00EAme, l'h\u00F4te est simplement inform\u00E9.
             ...(waitingMusicSkipped ? { musicSkipped: true, musicSkippedReason: waitingMusicSkipped } : {}),
           };
           ws.send(JSON.stringify(createdResponse));
-          // Mémoriser pour la déduplication d'un éventuel rejeu client.
+          // M\u00E9moriser pour la d\u00E9duplication d'un \u00E9ventuel rejeu client.
           if (createRequestId) {
             recentMeetingCreates.set(`${ws.userId}:${createRequestId}`, {
               at: Date.now(),
               response: createdResponse,
             });
-            // Taille bornée : on purge si la map grossit trop.
+            // Taille born\u00E9e : on purge si la map grossit trop.
             if (recentMeetingCreates.size > 1000) pruneRecentMeetingCreates();
           }
-          console.log(`[MEETING] meeting-created envoyé à ${ws.userId}`);
+          console.log(`[MEETING] meeting-created envoy\u00E9 \u00E0 ${ws.userId}`);
         } catch (error) {
           console.error(`[MEETING] Erreur dans meeting-create :`, error);
           ws.send(
@@ -4621,15 +4628,15 @@ wss.on("connection", (ws) => {
         return;
       }
 
-      // 17. Rejoindre une réunion par code
-      // Envoyé par : Utilisateur -> Reçu par : Utilisateur (waiting/joined/error)
-      // Pourquoi : Rejoindre une réunion planifiée via son code
+      // 17. Rejoindre une r\u00E9union par code
+      // Envoy\u00E9 par : Utilisateur -> Re\u00E7u par : Utilisateur (waiting/joined/error)
+      // Pourquoi : Rejoindre une r\u00E9union planifi\u00E9e via son code
       if (type === "meeting-join") {
         try {
-          // Validation des données
+          // Validation des donn\u00E9es
           const validation = validateMeetingMessage(data, "meeting-join");
           if (!validation.valid) {
-            console.warn(`[MEETING] meeting-join refusé : ${validation.reason}`);
+            console.warn(`[MEETING] meeting-join refus\u00E9 : ${validation.reason}`);
             ws.send(
               JSON.stringify({
                 type: "meeting-error",
@@ -4641,58 +4648,58 @@ wss.on("connection", (ws) => {
 
           const { code } = data;
 
-          console.log(`[MEETING] meeting-join reçu de ${ws.userId || "?"} pour code ${code}`);
+          console.log(`[MEETING] meeting-join re\u00E7u de ${ws.userId || "?"} pour code ${code}`);
 
           // Extraire l'IP du client pour le rate limiting
           const clientIP = ws._socket.remoteAddress || "unknown";
 
-          // Vérifier le rate limiting
+          // V\u00E9rifier le rate limiting
           if (!checkMeetingJoinRateLimit(clientIP)) {
-            console.warn(`[MEETING] meeting-join refusé : rate limit atteint pour IP ${clientIP}`);
+            console.warn(`[MEETING] meeting-join refus\u00E9 : rate limit atteint pour IP ${clientIP}`);
             ws.send(
               JSON.stringify({
                 type: "meeting-error",
-                reason: "Trop de tentatives, réessayez plus tard",
+                reason: "Trop de tentatives, r\u00E9essayez plus tard",
               }),
             );
             return;
           }
 
           if (!ws.userId) {
-            console.error(`[MEETING] meeting-join refusé : utilisateur non enregistré`);
+            console.error(`[MEETING] meeting-join refus\u00E9 : utilisateur non enregistr\u00E9`);
             ws.send(
               JSON.stringify({
                 type: "meeting-error",
-                reason: "Non enregistré",
+                reason: "Non enregistr\u00E9",
               }),
             );
             return;
           }
 
-          // Vérification supplémentaire des permissions avant le join
+          // V\u00E9rification suppl\u00E9mentaire des permissions avant le join
           const meetingDoc = await db.collection("meetings").where("code", "==", code).limit(1).get();
           if (meetingDoc.empty) {
-            ws.send(JSON.stringify({ type: "meeting-error", reason: "Réunion introuvable" }));
+            ws.send(JSON.stringify({ type: "meeting-error", reason: "R\u00E9union introuvable" }));
             return;
           }
           const meeting = meetingDoc.docs[0].data();
 
-          // Vérifier si la réunion est annulée ou terminée
+          // V\u00E9rifier si la r\u00E9union est annul\u00E9e ou termin\u00E9e
           if (meeting.status === "cancelled") {
-            ws.send(JSON.stringify({ type: "meeting-error", reason: "Réunion annulée" }));
+            ws.send(JSON.stringify({ type: "meeting-error", reason: "R\u00E9union annul\u00E9e" }));
             return;
           }
           if (meeting.status === "ended") {
-            ws.send(JSON.stringify({ type: "meeting-error", reason: "Réunion terminée" }));
+            ws.send(JSON.stringify({ type: "meeting-error", reason: "R\u00E9union termin\u00E9e" }));
             return;
           }
 
           const result = await meetingManager.join(code, ws.userId);
 
           if (result.success) {
-            // Réunion live : retourner roomId pour enchaîner sur group-join.
-            // Au-delà du seuil mesh, `sfu` est fourni : le client joints
-            // LiveKit au lieu du mesh, et les présents sont basculés.
+            // R\u00E9union live : retourner roomId pour encha\u00EEner sur group-join.
+            // Au-del\u00E0 du seuil mesh, `sfu` est fourni : le client joints
+            // LiveKit au lieu du mesh, et les pr\u00E9sents sont bascul\u00E9s.
             const meetingSfu = meetingSfuInfo(meeting, result.meetingId, result.roomId, ws.userId);
             ws.send(
               JSON.stringify({
@@ -4707,24 +4714,24 @@ wss.on("connection", (ws) => {
               }),
             );
             if (meetingSfu) broadcastSfuSwitch(meeting, result.meetingId, result.roomId, ws.userId);
-            console.log(`[MEETING] meeting-joined envoyé à ${ws.userId} (salle ${result.roomId}${meetingSfu ? ", SFU" : ", mesh"})`);
+            console.log(`[MEETING] meeting-joined envoy\u00E9 \u00E0 ${ws.userId} (salle ${result.roomId}${meetingSfu ? ", SFU" : ", mesh"})`);
 
-            // RATTRAPAGE : l'hôte qui entre dans sa réunion reçoit toutes les
-            // demandes d'accès stockées pendant son absence.
+            // RATTRAPAGE : l'h\u00F4te qui entre dans sa r\u00E9union re\u00E7oit toutes les
+            // demandes d'acc\u00E8s stock\u00E9es pendant son absence.
             if (meeting.createdBy === ws.userId) {
               meetingManager._deliverPendingRequestsToHost(ws, result.meetingId).catch(() => {});
             }
 
-            // ORDRE CRITIQUE : le client du demandeur est maintenant informé de
-            // la salle live. On transfère seulement maintenant les utilisateurs
+            // ORDRE CRITIQUE : le client du demandeur est maintenant inform\u00E9 de
+            // la salle live. On transf\u00E8re seulement maintenant les utilisateurs
             // en attente vers la salle live (voir handoffWaitingUsers).
             if (result.postJoin) {
               meetingManager.handoffWaitingUsers(result.postJoin, ws.userId).catch((error) => {
-                console.error("❌ Erreur postJoin meeting-join :", error);
+                console.error("\u274C Erreur postJoin meeting-join :", error);
               });
             }
           } else if (result.status === "waiting") {
-            // Trop tôt : afficher compte à rebours
+            // Trop t\u00F4t : afficher compte \u00E0 rebours
             ws.send(
               JSON.stringify({
                 type: "meeting-waiting",
@@ -4737,21 +4744,22 @@ wss.on("connection", (ws) => {
                 opensAt: result.opensAt,
                 waitingRoomId: result.waitingRoomId,
                 isVideo: result.isVideo,
+                isInstant: !!result.isInstant,
                 title: result.title,
                 createdBy: result.createdBy,
-                // PAYLOAD LÉGER : URLs de flux, jamais le binaire (anti-blocage).
+                // PAYLOAD L\u00C9GER : URLs de flux, jamais le binaire (anti-blocage).
                 waitingMusic: buildWaitingMusicPayload(result.meetingId),
               }),
             );
-            console.log(`[MEETING] meeting-waiting envoyé à ${ws.userId} (${result.waitTimeMin}min restantes)`);
+            console.log(`[MEETING] meeting-waiting envoy\u00E9 \u00E0 ${ws.userId} (${result.waitTimeMin}min restantes)`);
 
-            // RATTRAPAGE : l'hôte dans sa salle d'attente reçoit aussi les
-            // demandes stockées pendant son absence.
+            // RATTRAPAGE : l'h\u00F4te dans sa salle d'attente re\u00E7oit aussi les
+            // demandes stock\u00E9es pendant son absence.
             if (result.createdBy === ws.userId) {
               meetingManager._deliverPendingRequestsToHost(ws, result.meetingId).catch(() => {});
             }
           } else if (result.status === "pending_approval") {
-            // En attente d'approbation de l'hôte
+            // En attente d'approbation de l'h\u00F4te
             ws.send(
               JSON.stringify({
                 type: "meeting-pending-approval",
@@ -4759,16 +4767,16 @@ wss.on("connection", (ws) => {
                 reason: result.reason,
               }),
             );
-            console.log(`[MEETING] meeting-pending-approval envoyé à ${ws.userId}`);
+            console.log(`[MEETING] meeting-pending-approval envoy\u00E9 \u00E0 ${ws.userId}`);
           } else {
-            // Erreur (code invalide, expiré, etc.)
+            // Erreur (code invalide, expir\u00E9, etc.)
             ws.send(
               JSON.stringify({
                 type: "meeting-error",
                 reason: result.reason,
               }),
             );
-            console.log(`[MEETING] meeting-error envoyé à ${ws.userId} (${result.reason})`);
+            console.log(`[MEETING] meeting-error envoy\u00E9 \u00E0 ${ws.userId} (${result.reason})`);
           }
         } catch (error) {
           console.error(`[MEETING] Erreur dans meeting-join :`, error);
@@ -4782,9 +4790,9 @@ wss.on("connection", (ws) => {
         return;
       }
 
-      // 18. Démarrer une réunion avant l'heure prévue (hôte)
-      // Envoyé par : Host -> Reçu par : Host + participants en attente
-      // Pourquoi : Forcer le lancement de la réunion et intégrer les utilisateurs en attente
+      // 18. D\u00E9marrer une r\u00E9union avant l'heure pr\u00E9vue (h\u00F4te)
+      // Envoy\u00E9 par : Host -> Re\u00E7u par : Host + participants en attente
+      // Pourquoi : Forcer le lancement de la r\u00E9union et int\u00E9grer les utilisateurs en attente
       if (type === "meeting-waiting-music-set" || type === "meeting-waiting-music-stop") {
         try {
           const meetingId = typeof data.meetingId === "string" ? data.meetingId : "";
@@ -4793,7 +4801,7 @@ wss.on("connection", (ws) => {
           if (!meetingDoc.exists) return;
           const meeting = meetingDoc.data();
           if (meeting.createdBy !== ws.userId || meeting.status !== "scheduled") {
-            ws.send(JSON.stringify({ type: "meeting-error", reason: "Seul l’hôte peut contrôler la musique d’attente" }));
+            ws.send(JSON.stringify({ type: "meeting-error", reason: "Seul l\u2019h\u00F4te peut contr\u00F4ler la musique d\u2019attente" }));
             return;
           }
           const waitingUsers = Array.isArray(meeting.waitingUsers) ? meeting.waitingUsers.filter(Boolean) : [];
@@ -4806,10 +4814,10 @@ wss.on("connection", (ws) => {
             track && typeof track.dataUrl === "string" && /^data:audio\/[a-zA-Z0-9.+-]+;base64,/.test(track.dataUrl)
           );
           if (!validTracks) {
-            ws.send(JSON.stringify({ type: "meeting-error", reason: "Liste audio invalide ou trop volumineuse pour être transmise" }));
+            ws.send(JSON.stringify({ type: "meeting-error", reason: "Liste audio invalide ou trop volumineuse pour \u00EAtre transmise" }));
             return;
           }
-          // Décodage UNE fois : buffers en RAM, diffusion par URLs légères.
+          // D\u00E9codage UNE fois : buffers en RAM, diffusion par URLs l\u00E9g\u00E8res.
           let decoded;
           try {
             decoded = decodeWaitingMusicTracks(tracks);
@@ -4818,8 +4826,8 @@ wss.on("connection", (ws) => {
             return;
           }
           // syncAt : horodatage serveur => les clients calculent la position
-          // de lecture (seek) via leur clockOffset pour écouter le même
-          // morceau au même moment.
+          // de lecture (seek) via leur clockOffset pour \u00E9couter le m\u00EAme
+          // morceau au m\u00EAme moment.
           const music = { syncAt: Date.now(), tracks: decoded };
           meetingWaitingMusic.set(meetingId, music);
           // Guardar el token para validar las peticiones HTTP posteriores
@@ -4833,39 +4841,39 @@ wss.on("connection", (ws) => {
             }
           }
         } catch (error) {
-          console.error("[MEETING] Erreur musique d’attente:", error);
+          console.error("[MEETING] Erreur musique d\u2019attente:", error);
         }
         return;
       }
 
       if (type === "meeting-force-start") {
         try {
-          // Validation des données
+          // Validation des donn\u00E9es
           const validation = validateMeetingMessage(data, "meeting-force-start");
           if (!validation.valid) {
-            console.warn(`[MEETING] meeting-force-start refusé : ${validation.reason}`);
+            console.warn(`[MEETING] meeting-force-start refus\u00E9 : ${validation.reason}`);
             ws.send(JSON.stringify({ type: "meeting-error", reason: validation.reason }));
             return;
           }
 
           const { code } = data;
 
-          console.log(`[MEETING] meeting-force-start reçu de ${ws.userId || "?"} pour code ${code}`);
+          console.log(`[MEETING] meeting-force-start re\u00E7u de ${ws.userId || "?"} pour code ${code}`);
 
           if (!ws.userId) {
-            ws.send(JSON.stringify({ type: "meeting-error", reason: "Non enregistré" }));
+            ws.send(JSON.stringify({ type: "meeting-error", reason: "Non enregistr\u00E9" }));
             return;
           }
 
-          // Vérifier que l'utilisateur est autorisé (hôte)
+          // V\u00E9rifier que l'utilisateur est autoris\u00E9 (h\u00F4te)
           const meetingDoc = await db.collection("meetings").where("code", "==", code).limit(1).get();
           if (meetingDoc.empty) {
-            ws.send(JSON.stringify({ type: "meeting-error", reason: "Réunion introuvable" }));
+            ws.send(JSON.stringify({ type: "meeting-error", reason: "R\u00E9union introuvable" }));
             return;
           }
           const meeting = meetingDoc.docs[0].data();
           if (meeting.createdBy !== ws.userId) {
-            ws.send(JSON.stringify({ type: "meeting-error", reason: "Non autorisé (seul l'hôte peut démarrer)" }));
+            ws.send(JSON.stringify({ type: "meeting-error", reason: "Non autoris\u00E9 (seul l'h\u00F4te peut d\u00E9marrer)" }));
             return;
           }
 
@@ -4886,17 +4894,17 @@ wss.on("connection", (ws) => {
             if (meetingSfuForceStart) broadcastSfuSwitch(result, result.meetingId, result.roomId, ws.userId);
             console.log(`[MEETING] meeting-force-start OK: ${result.roomId} pour ${ws.userId}`);
 
-            // RATTRAPAGE : demandes stockées pendant l'absence de l'hôte.
+            // RATTRAPAGE : demandes stock\u00E9es pendant l'absence de l'h\u00F4te.
             meetingManager._deliverPendingRequestsToHost(ws, result.meetingId).catch(() => {});
 
-            // ORDRE CRITIQUE : le client de l'hôte est maintenant informé de la
-            // salle live. On transfère THEN seulement les utilisateurs en
-            // attente (sinon leurs signaux WebRTC arrivent avant que l'hôte
-            // n'ait groupRoomId et sont jetés : les invités se connectent
-            // entre eux, l'hôte reste isolé).
+            // ORDRE CRITIQUE : le client de l'h\u00F4te est maintenant inform\u00E9 de la
+            // salle live. On transf\u00E8re THEN seulement les utilisateurs en
+            // attente (sinon leurs signaux WebRTC arrivent avant que l'h\u00F4te
+            // n'ait groupRoomId et sont jet\u00E9s : les invit\u00E9s se connectent
+            // entre eux, l'h\u00F4te reste isol\u00E9).
             if (result.postJoin) {
               meetingManager.handoffWaitingUsers(result.postJoin, ws.userId).catch((error) => {
-                console.error("❌ Erreur postJoin force-start :", error);
+                console.error("\u274C Erreur postJoin force-start :", error);
               });
             }
           } else {
@@ -4912,9 +4920,9 @@ wss.on("connection", (ws) => {
         return;
       }
 
-      // 19. Annuler une réunion
-      // Envoyé par : Host -> Reçu par : Host (confirmation)
-      // Pourquoi : Annuler une réunion planifiée (réservé à l'hôte)
+      // 19. Annuler une r\u00E9union
+      // Envoy\u00E9 par : Host -> Re\u00E7u par : Host (confirmation)
+      // Pourquoi : Annuler une r\u00E9union planifi\u00E9e (r\u00E9serv\u00E9 \u00E0 l'h\u00F4te)
       // Retirer un visiteur de la liste d'attente lorsqu'il quitte.
       if (type === "meeting-waiting-leave") {
         if (!ws.userId || typeof data.meetingId !== "string" || data.meetingId.length > 100) return;
@@ -4927,10 +4935,10 @@ wss.on("connection", (ws) => {
 
       if (type === "meeting-cancel") {
         try {
-          // Validation des données
+          // Validation des donn\u00E9es
           const validation = validateMeetingMessage(data, "meeting-cancel");
           if (!validation.valid) {
-            console.warn(`[MEETING] meeting-cancel refusé : ${validation.reason}`);
+            console.warn(`[MEETING] meeting-cancel refus\u00E9 : ${validation.reason}`);
             ws.send(
               JSON.stringify({
                 type: "meeting-error",
@@ -4942,23 +4950,23 @@ wss.on("connection", (ws) => {
 
           const { meetingId } = data;
 
-          console.log(`[MEETING] meeting-cancel reçu de ${ws.userId || "?"} pour ${meetingId}`);
+          console.log(`[MEETING] meeting-cancel re\u00E7u de ${ws.userId || "?"} pour ${meetingId}`);
 
           if (!ws.userId) {
-            console.error(`[MEETING] meeting-cancel refusé : utilisateur non enregistré`);
+            console.error(`[MEETING] meeting-cancel refus\u00E9 : utilisateur non enregistr\u00E9`);
             ws.send(
               JSON.stringify({
                 type: "meeting-error",
-                reason: "Non enregistré",
+                reason: "Non enregistr\u00E9",
               }),
             );
             return;
           }
 
-          // Vérifier que l'utilisateur est l'hôte
+          // V\u00E9rifier que l'utilisateur est l'h\u00F4te
           const isHost = await meetingManager.isHost(meetingId, ws.userId);
           if (!isHost) {
-            ws.send(JSON.stringify({ type: "meeting-error", reason: "Non autorisé (seul l'hôte peut annuler)" }));
+            ws.send(JSON.stringify({ type: "meeting-error", reason: "Non autoris\u00E9 (seul l'h\u00F4te peut annuler)" }));
             return;
           }
 
@@ -4971,7 +4979,7 @@ wss.on("connection", (ws) => {
                 meetingId,
               }),
             );
-            console.log(`[MEETING] meeting-cancelled envoyé à ${ws.userId}`);
+            console.log(`[MEETING] meeting-cancelled envoy\u00E9 \u00E0 ${ws.userId}`);
           } else {
             ws.send(
               JSON.stringify({
@@ -4979,7 +4987,7 @@ wss.on("connection", (ws) => {
                 reason: result.reason,
               }),
             );
-            console.log(`[MEETING] meeting-error envoyé à ${ws.userId} (${result.reason})`);
+            console.log(`[MEETING] meeting-error envoy\u00E9 \u00E0 ${ws.userId} (${result.reason})`);
           }
         } catch (error) {
           console.error(`[MEETING] Erreur dans meeting-cancel :`, error);
@@ -4993,42 +5001,42 @@ wss.on("connection", (ws) => {
         return;
       }
 
-      // 20. Approuver une demande d'accès (hôte)
-      // Envoyé par : Host -> Reçu par : Participant + Host (confirmation)
-      // Pourquoi : Permettre à l'hôte d'approuver un participant en attente
+      // 20. Approuver une demande d'acc\u00E8s (h\u00F4te)
+      // Envoy\u00E9 par : Host -> Re\u00E7u par : Participant + Host (confirmation)
+      // Pourquoi : Permettre \u00E0 l'h\u00F4te d'approuver un participant en attente
       if (type === "meeting-approve") {
         try {
-          // Validation des données
+          // Validation des donn\u00E9es
           const validation = validateMeetingMessage(data, "meeting-approve");
           if (!validation.valid) {
-            console.warn(`[MEETING] meeting-approve refusé : ${validation.reason}`);
+            console.warn(`[MEETING] meeting-approve refus\u00E9 : ${validation.reason}`);
             ws.send(JSON.stringify({ type: "meeting-error", reason: validation.reason }));
             return;
           }
 
           const { meetingId, userId } = data;
 
-          console.log(`[MEETING] meeting-approve reçu de ${ws.userId} pour ${userId} dans ${meetingId}`);
+          console.log(`[MEETING] meeting-approve re\u00E7u de ${ws.userId} pour ${userId} dans ${meetingId}`);
 
           if (!ws.userId) {
-            ws.send(JSON.stringify({ type: "meeting-error", reason: "Non enregistré" }));
+            ws.send(JSON.stringify({ type: "meeting-error", reason: "Non enregistr\u00E9" }));
             return;
           }
 
-          // Vérifier que l'utilisateur est l'hôte
+          // V\u00E9rifier que l'utilisateur est l'h\u00F4te
           const isHost = await meetingManager.isHost(meetingId, ws.userId);
           if (!isHost) {
-            ws.send(JSON.stringify({ type: "meeting-error", reason: "Non autorisé (seul l'hôte peut approuver)" }));
+            ws.send(JSON.stringify({ type: "meeting-error", reason: "Non autoris\u00E9 (seul l'h\u00F4te peut approuver)" }));
             return;
           }
 
           const result = await meetingManager.approveRequest(meetingId, userId, ws.userId);
 
           if (result.success) {
-            // CAS APPROUVÉ MAIS RÉUNION NON DÉMARRÉE : l'invité est placé en
+            // CAS APPROUV\u00C9 MAIS R\u00C9UNION NON D\u00C9MARR\u00C9E : l'invit\u00E9 est plac\u00E9 en
             // salle d'attente. On lui envoie un vrai meeting-waiting (avec la
-            // musique d'attente) et on NE démarre PAS la réunion : ni
-            // meeting-joined à l'hôte, ni meeting-approval-granted à l'invité.
+            // musique d'attente) et on NE d\u00E9marre PAS la r\u00E9union : ni
+            // meeting-joined \u00E0 l'h\u00F4te, ni meeting-approval-granted \u00E0 l'invit\u00E9.
             if (result.approvedWaiting) {
               const participantApproved = users.get(userId);
               if (participantApproved?.ws && participantApproved.ws.readyState === WebSocket.OPEN) {
@@ -5044,15 +5052,16 @@ wss.on("connection", (ws) => {
                   startsAt: result.startsAt,
                   waitingRoomId: result.waitingRoomId,
                   isVideo: result.isVideo,
+                  isInstant: !!result.isInstant,
                   title: result.title,
                   createdBy: result.createdBy,
                   approvedByHost: true,
-                  // PAYLOAD LÉGER : URLs de flux, jamais le binaire (anti-blocage).
+                  // PAYLOAD L\u00C9GER : URLs de flux, jamais le binaire (anti-blocage).
                   waitingMusic: buildWaitingMusicPayload(result.meetingId),
                 }));
-                console.log(`[MEETING] meeting-waiting envoyé à ${userId} (approuvé, réunion non démarrée)`);
+                console.log(`[MEETING] meeting-waiting envoy\u00E9 \u00E0 ${userId} (approuv\u00E9, r\u00E9union non d\u00E9marr\u00E9e)`);
               }
-              // Confirmer à l'hôte (sans lancer la réunion)
+              // Confirmer \u00E0 l'h\u00F4te (sans lancer la r\u00E9union)
               ws.send(JSON.stringify({
                 type: "meeting-approval-sent",
                 meetingId,
@@ -5062,9 +5071,9 @@ wss.on("connection", (ws) => {
               return;
             }
 
-            // Si l'approbation a démarré la salle, l'hôte doit aussi rejoindre
-            // le client WebRTC ; l'ajout côté serveur seul laisse l'invité sur
-            // « Connexion… » sans aucun pair actif.
+            // Si l'approbation a d\u00E9marr\u00E9 la salle, l'h\u00F4te doit aussi rejoindre
+            // le client WebRTC ; l'ajout c\u00F4t\u00E9 serveur seul laisse l'invit\u00E9 sur
+            // \u00AB Connexion\u2026 \u00BB sans aucun pair actif.
             if (result.hostNeedsJoin) {
               const meetingSfuApprove = meetingSfuInfo(result, meetingId, result.roomId, ws.userId);
               ws.send(JSON.stringify({
@@ -5092,7 +5101,7 @@ wss.on("connection", (ws) => {
                 createdBy: result.createdBy,
               }));
             }
-            // Confirmer à l'hôte
+            // Confirmer \u00E0 l'h\u00F4te
             ws.send(JSON.stringify({
               type: "meeting-approval-sent",
               meetingId,
@@ -5111,32 +5120,32 @@ wss.on("connection", (ws) => {
         return;
       }
 
-      // 21. Refuser une demande d'accès (hôte)
-      // Envoyé par : Host -> Reçu par : Participant + Host (confirmation)
-      // Pourquoi : Permettre à l'hôte de refuser un participant
+      // 21. Refuser une demande d'acc\u00E8s (h\u00F4te)
+      // Envoy\u00E9 par : Host -> Re\u00E7u par : Participant + Host (confirmation)
+      // Pourquoi : Permettre \u00E0 l'h\u00F4te de refuser un participant
       if (type === "meeting-reject") {
         try {
-          // Validation des données
+          // Validation des donn\u00E9es
           const validation = validateMeetingMessage(data, "meeting-reject");
           if (!validation.valid) {
-            console.warn(`[MEETING] meeting-reject refusé : ${validation.reason}`);
+            console.warn(`[MEETING] meeting-reject refus\u00E9 : ${validation.reason}`);
             ws.send(JSON.stringify({ type: "meeting-error", reason: validation.reason }));
             return;
           }
 
           const { meetingId, userId } = data;
 
-          console.log(`[MEETING] meeting-reject reçu de ${ws.userId} pour ${userId} dans ${meetingId}`);
+          console.log(`[MEETING] meeting-reject re\u00E7u de ${ws.userId} pour ${userId} dans ${meetingId}`);
 
           if (!ws.userId) {
-            ws.send(JSON.stringify({ type: "meeting-error", reason: "Non enregistré" }));
+            ws.send(JSON.stringify({ type: "meeting-error", reason: "Non enregistr\u00E9" }));
             return;
           }
 
-          // Vérifier que l'utilisateur est l'hôte
+          // V\u00E9rifier que l'utilisateur est l'h\u00F4te
           const isHost = await meetingManager.isHost(meetingId, ws.userId);
           if (!isHost) {
-            ws.send(JSON.stringify({ type: "meeting-error", reason: "Non autorisé (seul l'hôte peut refuser)" }));
+            ws.send(JSON.stringify({ type: "meeting-error", reason: "Non autoris\u00E9 (seul l'h\u00F4te peut refuser)" }));
             return;
           }
 
@@ -5149,10 +5158,10 @@ wss.on("connection", (ws) => {
               participantUser.ws.send(JSON.stringify({
                 type: "meeting-approval-denied",
                 meetingId,
-                reason: result.reason || "Accès refusé par l'hôte",
+                reason: result.reason || "Acc\u00E8s refus\u00E9 par l'h\u00F4te",
               }));
             }
-            // Confirmer à l'hôte
+            // Confirmer \u00E0 l'h\u00F4te
             ws.send(JSON.stringify({
               type: "meeting-rejection-sent",
               meetingId,
@@ -5171,9 +5180,9 @@ wss.on("connection", (ws) => {
         return;
       }
 
-      // 22. Synchronisation de l'état des participants
-      // Envoyé par : Participant -> Reçu par : Tous les participants de la salle
-      // Pourquoi : Synchroniser en temps réel l'état média (mic, caméra, etc.)
+      // 22. Synchronisation de l'\u00E9tat des participants
+      // Envoy\u00E9 par : Participant -> Re\u00E7u par : Tous les participants de la salle
+      // Pourquoi : Synchroniser en temps r\u00E9el l'\u00E9tat m\u00E9dia (mic, cam\u00E9ra, etc.)
       if (type === "meeting-participant-state") {
         const { roomId, userId, state } = data;
 
@@ -5183,11 +5192,11 @@ wss.on("connection", (ws) => {
 
         const room = roomManager.rooms.get(roomId);
         if (!room) return;
-        // SÉCURITÉ : un participant ne peut publier que SON état. Un userId du
-        // payload différent de l'expéditeur permittrait de falsifier l'état
-        // (micro/caméra) d'un autre participant.
+        // S\u00C9CURIT\u00C9 : un participant ne peut publier que SON \u00E9tat. Un userId du
+        // payload diff\u00E9rent de l'exp\u00E9diteur permittrait de falsifier l'\u00E9tat
+        // (micro/cam\u00E9ra) d'un autre participant.
         if (userId && userId !== ws.userId) return;
-        // Ne relayer qu'un état borné (micro / caméra / partage) : évite
+        // Ne relayer qu'un \u00E9tat born\u00E9 (micro / cam\u00E9ra / partage) : \u00E9vite
         // d'injecter des objets arbitraires dans l'UI des autres clients.
         const safeState = {
           micEnabled: state?.micEnabled === true,
@@ -5210,9 +5219,9 @@ wss.on("connection", (ws) => {
         return;
       }
 
-      // 23. Message de chat de réunion
-      // Envoyé par : Participant -> Reçu par : Tous les participants de la salle
-      // Pourquoi : Chat temps réel pendant la réunion
+      // 23. Message de chat de r\u00E9union
+      // Envoy\u00E9 par : Participant -> Re\u00E7u par : Tous les participants de la salle
+      // Pourquoi : Chat temps r\u00E9el pendant la r\u00E9union
       if (type === "meeting-chat-message") {
         const validation = validateMeetingMessage(data, type);
         if (!validation.valid) {
@@ -5224,7 +5233,7 @@ wss.on("connection", (ws) => {
         const room = roomManager.rooms.get(roomId);
         if (!ws.userId || !roomManager.isJoinedInRoom(roomId, ws.userId) ||
             !room || !room.isMeeting || roomId !== `room_meeting_${meetingId}`) {
-          ws.send(JSON.stringify({ type: "meeting-chat-error", reason: "Vous n'êtes pas dans cette réunion.", clientMessageId: data.clientMessageId || null }));
+          ws.send(JSON.stringify({ type: "meeting-chat-error", reason: "Vous n'\u00EAtes pas dans cette r\u00E9union.", clientMessageId: data.clientMessageId || null }));
           return;
         }
 
@@ -5244,16 +5253,16 @@ wss.on("connection", (ws) => {
           await db.collection("meetings").doc(meetingId)
             .collection("chat").doc(chatMessage.id).set(chatMessage);
         } catch (error) {
-          console.error("[MEETING CHAT] Échec de sauvegarde :", error);
+          console.error("[MEETING CHAT] \u00C9chec de sauvegarde :", error);
           ws.send(JSON.stringify({
             type: "meeting-chat-error",
-            reason: "Le message n'a pas pu être enregistré. Réessayez.",
+            reason: "Le message n'a pas pu \u00EAtre enregistr\u00E9. R\u00E9essayez.",
             clientMessageId: chatMessage.clientMessageId,
           }));
           return;
         }
 
-        // Persister avant de diffuser, puis envoyer l'écho à l'expéditeur aussi.
+        // Persister avant de diffuser, puis envoyer l'\u00E9cho \u00E0 l'exp\u00E9diteur aussi.
         for (const [participantId, participant] of room.participants) {
           if (participant.state !== "JOINED") continue;
           const user = users.get(participantId);
@@ -5288,7 +5297,7 @@ wss.on("connection", (ws) => {
         return;
       }
 
-      // 23c. Réaction emoji
+      // 23c. R\u00E9action emoji
       if (type === "meeting-reaction") {
         const { roomId, meetingId, reaction } = data;
         if (!roomManager.isJoinedInRoom(roomId, ws.userId)) return;
@@ -5311,7 +5320,7 @@ wss.on("connection", (ws) => {
         return;
       }
 
-      // 23d. Hôte coupe micro / caméra d'un participant
+      // 23d. H\u00F4te coupe micro / cam\u00E9ra d'un participant
       if (type === "meeting-kick") {
         try {
           const { meetingId, roomId, targetUserId } = data;
@@ -5320,28 +5329,28 @@ wss.on("connection", (ws) => {
               || !roomId || typeof roomId !== "string" || roomId.length > 100) return;
           const isHost = await meetingManager.isHost(meetingId, ws.userId);
           if (!isHost) {
-            ws.send(JSON.stringify({ type: "meeting-error", reason: "Seul l'hôte peut retirer un participant" }));
+            ws.send(JSON.stringify({ type: "meeting-error", reason: "Seul l'h\u00F4te peut retirer un participant" }));
             return;
           }
-          // SÉCURITÉ : la salle ciblée doit être celle de la réunion de l'hôte.
-          // Sans cette liaison, n'importe quel organisateur pouvait éjecter
-          // quelqu'un de N'IMPORTE QUELLE salle (roomIds prévisibles).
+          // S\u00C9CURIT\u00C9 : la salle cibl\u00E9e doit \u00EAtre celle de la r\u00E9union de l'h\u00F4te.
+          // Sans cette liaison, n'importe quel organisateur pouvait \u00E9jecter
+          // quelqu'un de N'IMPORTE QUELLE salle (roomIds pr\u00E9visibles).
           const meetingDoc = await db.collection("meetings").doc(meetingId).get();
           const expectedRoomId = meetingDoc.exists ? meetingDoc.data().roomId : null;
           if (!expectedRoomId) {
-            ws.send(JSON.stringify({ type: "meeting-error", reason: "Salle de réunion introuvable" }));
+            ws.send(JSON.stringify({ type: "meeting-error", reason: "Salle de r\u00E9union introuvable" }));
             return;
           }
           if (roomId !== expectedRoomId) {
-            ws.send(JSON.stringify({ type: "meeting-error", reason: "Salle invalide pour cette réunion" }));
+            ws.send(JSON.stringify({ type: "meeting-error", reason: "Salle invalide pour cette r\u00E9union" }));
             return;
           }
           const room = roomManager.rooms.get(roomId);
           if (!room) return;
-          // La cible doit être un participant réel de CETTE salle ; par sécurité
-          // on empêche aussi l'hôte de s'éjecter lui-même par commande forgée.
+          // La cible doit \u00EAtre un participant r\u00E9el de CETTE salle ; par s\u00E9curit\u00E9
+          // on emp\u00EAche aussi l'h\u00F4te de s'\u00E9jecter lui-m\u00EAme par commande forg\u00E9e.
           if (!room.participants.has(targetUserId) || targetUserId === ws.userId) {
-            ws.send(JSON.stringify({ type: "meeting-error", reason: "Participant introuvable dans cette réunion" }));
+            ws.send(JSON.stringify({ type: "meeting-error", reason: "Participant introuvable dans cette r\u00E9union" }));
             return;
           }
           roomManager.leave(roomId, targetUserId);
@@ -5351,7 +5360,7 @@ wss.on("connection", (ws) => {
               type: "meeting-kicked",
               meetingId,
               roomId,
-              reason: "Vous avez été retiré de la réunion par l'hôte",
+              reason: "Vous avez \u00E9t\u00E9 retir\u00E9 de la r\u00E9union par l'h\u00F4te",
             }));
           }
           // Notifier les autres
@@ -5364,7 +5373,7 @@ wss.on("connection", (ws) => {
               }));
             }
           }
-          console.log(`📅 [MEETING] ${targetUserId} retiré par l'hôte ${ws.userId}`);
+          console.log(`\uD83D\uDCC5 [MEETING] ${targetUserId} retir\u00E9 par l'h\u00F4te ${ws.userId}`);
         } catch (e) {
           console.error("[MEETING] kick error:", e);
         }
@@ -5380,22 +5389,22 @@ wss.on("connection", (ws) => {
               || !targetUserId || typeof targetUserId !== "string" || targetUserId.length > 100) return;
           const isHost = await meetingManager.isHost(meetingId, ws.userId);
           if (!isHost) {
-            ws.send(JSON.stringify({ type: "meeting-error", reason: "Seul l'hôte peut couper micro/caméra" }));
+            ws.send(JSON.stringify({ type: "meeting-error", reason: "Seul l'h\u00F4te peut couper micro/cam\u00E9ra" }));
             return;
           }
           if (!["mic", "cam"].includes(media)) return;
-          // SÉCURITÉ : même liaison que meeting-kick — la salle ciblée doit être
-          // celle de la réunion de l'hôte, et la cible un participant réel.
+          // S\u00C9CURIT\u00C9 : m\u00EAme liaison que meeting-kick \u2014 la salle cibl\u00E9e doit \u00EAtre
+          // celle de la r\u00E9union de l'h\u00F4te, et la cible un participant r\u00E9el.
           const meetingDoc = await db.collection("meetings").doc(meetingId).get();
           const expectedRoomId = meetingDoc.exists ? meetingDoc.data().roomId : null;
           if (!expectedRoomId || roomId !== expectedRoomId) {
-            ws.send(JSON.stringify({ type: "meeting-error", reason: "Salle invalide pour cette réunion" }));
+            ws.send(JSON.stringify({ type: "meeting-error", reason: "Salle invalide pour cette r\u00E9union" }));
             return;
           }
           const room = roomManager.rooms.get(roomId);
           if (!room || !room.participants.has(targetUserId)) return;
 
-          // Envoyer l'ordre au participant ciblé
+          // Envoyer l'ordre au participant cibl\u00E9
           const target = users.get(targetUserId);
           if (target?.ws && target.ws.readyState === WebSocket.OPEN) {
             target.ws.send(JSON.stringify({
@@ -5428,15 +5437,15 @@ wss.on("connection", (ws) => {
         return;
       }
 
-      // 24. Terminer une réunion pour tous (hôte)
-      // Envoyé par : Host -> Reçu par : Tous les participants
-      // Pourquoi : Terminer la réunion et déconnecter tous les participants
+      // 24. Terminer une r\u00E9union pour tous (h\u00F4te)
+      // Envoy\u00E9 par : Host -> Re\u00E7u par : Tous les participants
+      // Pourquoi : Terminer la r\u00E9union et d\u00E9connecter tous les participants
       if (type === "meeting-end") {
         try {
-          // Validation des données
+          // Validation des donn\u00E9es
           const validation = validateMeetingMessage(data, "meeting-end");
           if (!validation.valid) {
-            console.warn(`[MEETING] meeting-end refusé : ${validation.reason}`);
+            console.warn(`[MEETING] meeting-end refus\u00E9 : ${validation.reason}`);
             ws.send(JSON.stringify({ type: "meeting-error", reason: validation.reason }));
             return;
           }
@@ -5444,21 +5453,21 @@ wss.on("connection", (ws) => {
           const { meetingId } = data;
 
           if (!ws.userId) {
-          ws.send(JSON.stringify({ type: "meeting-error", reason: "Non enregistré" }));
+          ws.send(JSON.stringify({ type: "meeting-error", reason: "Non enregistr\u00E9" }));
           return;
         }
 
-        // Vérifier que l'utilisateur est l'hôte
+        // V\u00E9rifier que l'utilisateur est l'h\u00F4te
         const isHost = await meetingManager.isHost(meetingId, ws.userId);
         if (!isHost) {
-          ws.send(JSON.stringify({ type: "meeting-error", reason: "Non autorisé (seul l'hôte peut terminer)" }));
+          ws.send(JSON.stringify({ type: "meeting-error", reason: "Non autoris\u00E9 (seul l'h\u00F4te peut terminer)" }));
           return;
         }
 
-        // Récupérer la réunion
+        // R\u00E9cup\u00E9rer la r\u00E9union
         const doc = await db.collection("meetings").doc(meetingId).get();
         if (!doc.exists) {
-          ws.send(JSON.stringify({ type: "meeting-error", reason: "Réunion introuvable" }));
+          ws.send(JSON.stringify({ type: "meeting-error", reason: "R\u00E9union introuvable" }));
           return;
         }
 
@@ -5474,17 +5483,17 @@ wss.on("connection", (ws) => {
                 user.ws.send(JSON.stringify({
                   type: "meeting-ended",
                   meetingId,
-                  reason: "Réunion terminée par l'hôte",
+                  reason: "R\u00E9union termin\u00E9e par l'h\u00F4te",
                 }));
               }
             }
           }
         }
 
-        // Marquer comme terminée
+        // Marquer comme termin\u00E9e
         await db.collection("meetings").doc(meetingId).update({ status: "ended" });
 
-        // Arrêter la musique d'attente pour tous les participants
+        // Arr\u00EAter la musique d'attente pour tous les participants
         const waitingUsersEnd = Array.isArray(meeting.waitingUsers) ? meeting.waitingUsers.filter(Boolean) : [];
         if (waitingUsersEnd.length) {
           notifyWaitingMusicStopped(meetingId, waitingUsersEnd, ws.userId);
@@ -5492,10 +5501,10 @@ wss.on("connection", (ws) => {
 
         // Fermer la salle
         if (meeting.roomId) {
-          roomManager.closeRoom(meeting.roomId, "Réunion terminée par l'hôte");
+          roomManager.closeRoom(meeting.roomId, "R\u00E9union termin\u00E9e par l'h\u00F4te");
         }
 
-        console.log(`📅 Réunion ${meetingId} terminée par ${ws.userId}`);
+        console.log(`\uD83D\uDCC5 R\u00E9union ${meetingId} termin\u00E9e par ${ws.userId}`);
         return;
         } catch (error) {
           console.error(`[MEETING] Erreur dans meeting-end :`, error);
@@ -5504,19 +5513,19 @@ wss.on("connection", (ws) => {
         return;
       }
 
-      // 19. Lister les réunions d'un utilisateur
-      // Envoyé par : Utilisateur -> Reçu par : Utilisateur (liste)
-      // Pourquoi : Récupérer les réunions à venir et passées
+      // 19. Lister les r\u00E9unions d'un utilisateur
+      // Envoy\u00E9 par : Utilisateur -> Re\u00E7u par : Utilisateur (liste)
+      // Pourquoi : R\u00E9cup\u00E9rer les r\u00E9unions \u00E0 venir et pass\u00E9es
       if (type === "meeting-list") {
         try {
-          console.log(`[MEETING] meeting-list reçu de ${ws.userId || "?"}`);
+          console.log(`[MEETING] meeting-list re\u00E7u de ${ws.userId || "?"}`);
 
           if (!ws.userId) {
-            console.error(`[MEETING] meeting-list refusé : utilisateur non enregistré`);
+            console.error(`[MEETING] meeting-list refus\u00E9 : utilisateur non enregistr\u00E9`);
             ws.send(
               JSON.stringify({
                 type: "meeting-error",
-                reason: "Non enregistré",
+                reason: "Non enregistr\u00E9",
               }),
             );
             return;
@@ -5531,7 +5540,7 @@ wss.on("connection", (ws) => {
               past,
             }),
           );
-          console.log(`[MEETING] meeting-list envoyé à ${ws.userId} (${upcoming.length} à venir, ${past.length} passées)`);
+          console.log(`[MEETING] meeting-list envoy\u00E9 \u00E0 ${ws.userId} (${upcoming.length} \u00E0 venir, ${past.length} pass\u00E9es)`);
         } catch (error) {
           console.error(`[MEETING] Erreur dans meeting-list :`, error);
           ws.send(
@@ -5544,11 +5553,11 @@ wss.on("connection", (ws) => {
         return;
       }
     } catch (error) {
-      console.error("❌ Erreur de lecture du message :", error);
+      console.error("\u274C Erreur de lecture du message :", error);
     }
   });
 
-  // Nettoyage à la déconnexion
+  // Nettoyage \u00E0 la d\u00E9connexion
   ws.on("close", () => {
     if (ws.userId) {
       const existingUser = users.get(ws.userId);
@@ -5558,11 +5567,11 @@ wss.on("connection", (ws) => {
           pushToken: existingUser.pushToken,
         });
         console.log(
-          `❌ Socket déconnecté pour ${ws.userId} (Utilisateur et Token FCM conservés)`,
+          `\u274C Socket d\u00E9connect\u00E9 pour ${ws.userId} (Utilisateur et Token FCM conserv\u00E9s)`,
         );
 
         // =========================================================
-        // APPEL DE GROUPE — Nettoyage des salles à la déconnexion
+        // APPEL DE GROUPE \u2014 Nettoyage des salles \u00E0 la d\u00E9connexion
         // =========================================================
         // Marquer l'utilisateur comme LEFT dans toutes ses salles
         roomManager.markLeftInAllRooms(ws.userId);
@@ -5572,14 +5581,14 @@ wss.on("connection", (ws) => {
 
   ws.on("error", (error) => {
     console.error(
-      `❌ Erreur WebSocket sur l'utilisateur ${ws.userId || "Inconnu"} :`,
+      `\u274C Erreur WebSocket sur l'utilisateur ${ws.userId || "Inconnu"} :`,
       error,
     );
   });
 });
 
 /**
- * Fonction d'envoi de notification Push FCM optimisée (Taille < 500 octets)
+ * Fonction d'envoi de notification Push FCM optimis\u00E9e (Taille < 500 octets)
  */
 async function envoyerNotificationPush(
   tokenDestinataire,
@@ -5588,22 +5597,22 @@ async function envoyerNotificationPush(
   from,
   callId,
   isVideo = false,
-  notId = null,  // ✅ FIX : accepter le notId fourni par l'appelant
+  notId = null,  // \u2705 FIX : accepter le notId fourni par l'appelant
   notificationType = "incoming-call", // Type de notification (incoming-call ou group-invite)
 ) {
   if (!tokenDestinataire) {
     console.warn(
-      "⚠️ Impossible d'envoyer la notification : Aucun token FCM fourni.",
+      "\u26A0\uFE0F Impossible d'envoyer la notification : Aucun token FCM fourni.",
     );
     return;
   }
 
-  // ✅ FIX : utiliser le notId fourni, sinon en générer un
+  // \u2705 FIX : utiliser le notId fourni, sinon en g\u00E9n\u00E9rer un
   if (notId === null) notId = Math.floor(100000 + Math.random() * 900000);
 
   // Construction du payload de base
   const baseData = {
-    title: isVideo ? "📹 Appel vidéo entrant" : "📞 Appel entrant",
+    title: isVideo ? "\uD83D\uDCF9 Appel vid\u00E9o entrant" : "\uD83D\uDCDE Appel entrant",
     message: texteMessage || `Appel de ${from}`,
     type: notificationType,
     callerId: String(from),
@@ -5612,7 +5621,7 @@ async function envoyerNotificationPush(
     notId: String(notId),
   };
 
-  // Ajout de champs spécifiques selon le type de notification
+  // Ajout de champs sp\u00E9cifiques selon le type de notification
   if (notificationType === "incoming-call") {
     baseData.callId = String(callId);
     baseData.actions = JSON.stringify([
@@ -5654,13 +5663,13 @@ async function envoyerNotificationPush(
 
   try {
     const response = await getMessaging().send(payload);
-    console.log("📲 Notification Push FCM envoyée avec succès, ID :", response);
+    console.log("\uD83D\uDCF2 Notification Push FCM envoy\u00E9e avec succ\u00E8s, ID :", response);
   } catch (error) {
-    console.error("❌ Erreur lors de l'envoi FCM :", error);
+    console.error("\u274C Erreur lors de l'envoi FCM :", error);
   }
 }
 
-// 5. Ajout de la fonction pour envoyer la notification "Appel manqué"
+// 5. Ajout de la fonction pour envoyer la notification "Appel manqu\u00E9"
 async function envoyerNotificationAppelManque(
   tokenDestinataire,
   nomExpediteur,
@@ -5672,10 +5681,10 @@ async function envoyerNotificationAppelManque(
     token: tokenDestinataire,
     data: {
       type: "missed-call",
-      title: isGroup ? "Appel de groupe manqué" : "Appel manqué",
+      title: isGroup ? "Appel de groupe manqu\u00E9" : "Appel manqu\u00E9",
       message: isGroup
-        ? `Vous avez manqué un appel ${isVideo ? "vidéo" : "audio"} de groupe`
-        : `Vous avez manqué un appel ${isVideo ? "vidéo" : "audio"} de ${nomExpediteur}`,
+        ? `Vous avez manqu\u00E9 un appel ${isVideo ? "vid\u00E9o" : "audio"} de groupe`
+        : `Vous avez manqu\u00E9 un appel ${isVideo ? "vid\u00E9o" : "audio"} de ${nomExpediteur}`,
       callerId: String(nomExpediteur),
       notId: notId ? String(notId) : null,
       isGroup: String(isGroup),
@@ -5687,10 +5696,10 @@ async function envoyerNotificationAppelManque(
 
   try {
     await getMessaging().send(payload);
-    console.log(`📵 Notification Appel Manqué envoyée (${isGroup ? "groupe" : "1-à-1"})`);
+    console.log(`\uD83D\uDCF5 Notification Appel Manqu\u00E9 envoy\u00E9e (${isGroup ? "groupe" : "1-\u00E0-1"})`);
   } catch (error) {
     console.error(
-      "❌ Erreur lors de l'envoi de la notification appel manqué :",
+      "\u274C Erreur lors de l'envoi de la notification appel manqu\u00E9 :",
       error,
     );
   }
@@ -5699,19 +5708,19 @@ async function envoyerNotificationAppelManque(
 const PORT = process.env.PORT || 3000;
 
 // =========================================================
-//  GESTION GLOBALE DES ERREURS ASYNCHRONES NON CAPTURÉES
+//  GESTION GLOBALE DES ERREURS ASYNCHRONES NON CAPTUR\u00C9ES
 // =========================================================
-// Ne pas masquer les états fatals : on journalise seulement pour éviter
-// qu'une promesse rejetée (Firestore, FCM, WebSocket…) ne fasse
-// tomber tout le serveur et toutes les réunions en cours.
+// Ne pas masquer les \u00E9tats fatals : on journalise seulement pour \u00E9viter
+// qu'une promesse rejet\u00E9e (Firestore, FCM, WebSocket\u2026) ne fasse
+// tomber tout le serveur et toutes les r\u00E9unions en cours.
 process.on("unhandledRejection", (reason, promise) => {
-  console.error("❌ Promesse rejetée non gérée :", reason);
+  console.error("\u274C Promesse rejet\u00E9e non g\u00E9r\u00E9e :", reason);
 });
 
 process.on("uncaughtException", (error) => {
-  console.error("❌ Exception non capturée :", error);
+  console.error("\u274C Exception non captur\u00E9e :", error);
 });
 
 server.listen(PORT, () =>
-  console.log(`🚀 Serveur WebSocket actif sur le port ${PORT}`),
+  console.log(`\uD83D\uDE80 Serveur WebSocket actif sur le port ${PORT}`),
 );

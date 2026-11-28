@@ -3,14 +3,14 @@ document.addEventListener("DOMContentLoaded", () => {
   let startY = 0;
   let currentY = 0;
   let isDragging = false;
-  const threshold = -80; // Distance en pixels à parcourir vers le haut pour déclencher le clic
+  const threshold = -80; // Distance en pixels \u00E0 parcourir vers le haut pour d\u00E9clencher le clic
 
   // --- 1. Gestion des vibrations ---
   function demarrerVibration() {
     if (!acceptBtn) return;
     acceptBtn.classList.add("vibrating");
 
-    // Vibration physique du téléphone (sur mobile)
+    // Vibration physique du t\u00E9l\u00E9phone (sur mobile)
     if ("vibrate" in navigator) {
       navigator.vibrate([200, 100, 200, 100, 200, 800]);
     }
@@ -28,13 +28,13 @@ document.addEventListener("DOMContentLoaded", () => {
   // Lancer la vibration au chargement
   demarrerVibration();
 
-  // --- 2. Action au clic (Événement onclick) ---
+  // --- 2. Action au clic (\u00C9v\u00E9nement onclick) ---
   if (acceptBtn) {
     acceptBtn.onclick = function (e) {
       arreterVibration();
-      console.log("Événement ONCLICK déclenché !");
+      console.log("\u00C9v\u00E9nement ONCLICK d\u00E9clench\u00E9 !");
 
-      // Exécutez votre logique ici (ex: changer d'écran)
+      // Ex\u00E9cutez votre logique ici (ex: changer d'\u00E9cran)
       if (typeof switchInterface === "function") {
         const premierBouton = document.querySelector(".switch-btn");
         switchInterface(1, { currentTarget: premierBouton });
@@ -56,7 +56,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!isDragging || !acceptBtn) return;
     currentY = y - startY;
 
-    // Limiter le déplacement visuel du bouton
+    // Limiter le d\u00E9placement visuel du bouton
     if (currentY > 10) currentY = 10;
     if (currentY < -150) currentY = -150;
 
@@ -68,25 +68,25 @@ document.addEventListener("DOMContentLoaded", () => {
     isDragging = false;
     acceptBtn.style.transition = "transform 0.3s ease";
 
-    // Si le swipe dépasse le seuil (-80px vers le haut)
+    // Si le swipe d\u00E9passe le seuil (-80px vers le haut)
     if (currentY <= threshold) {
       acceptBtn.style.transform = `translateY(0px)`;
 
-      // Déclenche explicitement le gestionnaire onclick
+      // D\u00E9clenche explicitement le gestionnaire onclick
       if (typeof acceptBtn.onclick === "function") {
         acceptBtn.onclick(acceptCall());
       } else {
         acceptBtn.click();
       }
     } else {
-      // Rétablissement du bouton si le swipe n'a pas été assez haut
+      // R\u00E9tablissement du bouton si le swipe n'a pas \u00E9t\u00E9 assez haut
       acceptBtn.style.transform = `translateY(0px)`;
       demarrerVibration();
     }
     currentY = 0;
   }
 
-  // Écouteurs pour Smart-phones (Tactile)
+  // \u00C9couteurs pour Smart-phones (Tactile)
   if (acceptBtn) {
     acceptBtn.addEventListener(
       "touchstart",
@@ -102,7 +102,7 @@ document.addEventListener("DOMContentLoaded", () => {
     );
     window.addEventListener("touchend", endDrag);
 
-    // Écouteurs pour Ordinateur (Souris)
+    // \u00C9couteurs pour Ordinateur (Souris)
     acceptBtn.addEventListener("mousedown", (e) => startDrag(e.clientY));
     window.addEventListener("mousemove", (e) => {
       if (isDragging) moveDrag(e.clientY);
