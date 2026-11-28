@@ -14,7 +14,12 @@ class CallManager {
     iceServers: [
       { urls: "stun:stun.l.google.com:19302" }, // STUN public fallback
     ],
-    iceTransportPolicy: "relay",
+    // PAS de iceTransportPolicy "relay" ici. Forcer "relay" oblige TOUT le
+    // media a passer par le serveur TURN de l'entreprise : s'il tombe (cas
+    // observe : coturn hors service), plus aucun appel ne peut se connecter,
+    // meme entre deux appareils capables de se joindre directement. Sans cette
+    // politique, WebRTC tente d'abord la connexion directe (P2P), puis le
+    // relais TURN seulement en dernier recours.
     bundlePolicy: "max-bundle"
   };
   
