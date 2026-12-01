@@ -1895,9 +1895,9 @@ class MeetingManager {
       return { success: false, reason: "R\u00E9union termin\u00E9e" };
     }
 
-    // SALLE VERROUILL00C9E : quand l'h00F4te verrouille la r00E9union en cours, plus
-    // personne ne peut la rejoindre (m00EAme un utilisateur d00E9j00E0 approuv00E9).
-    // L'h00F4te lui-m00EAme passe toujours : il doit pouvoir rouvrir sa propre salle.
+    // SALLE VERROUILLEE : quand l'hote verrouille la reunion en cours, plus
+    // personne ne peut la rejoindre (meme un utilisateur deja approuve).
+    // L'hote lui-meme passe toujours : il doit pouvoir rouvrir sa propre salle.
     if (meeting.locked === true && meeting.createdBy !== userId) {
       return { success: false, reason: "La r\u00E9union est verrouill\u00E9e par l'h\u00F4te" };
     }
@@ -4819,7 +4819,7 @@ wss.on("connection", (ws) => {
             return;
           }
 
-          // Salle verrouill00E9e par l'h00F4te : refus imm00E9diat (l'h00F4te passe toujours).
+          // Salle verrouillee par l'hote : refus immediat (l'hote passe toujours).
           if (meeting.locked === true && meeting.createdBy !== ws.userId) {
             ws.send(JSON.stringify({ type: "meeting-error", reason: "La r\u00E9union est verrouill\u00E9e par l'h\u00F4te" }));
             return;
@@ -5592,11 +5592,11 @@ wss.on("connection", (ws) => {
         return;
       }
 
-      // 23e. Verrouiller / d00E9verrouiller la salle (h00F4te)
-      // Envoy00E9 par : H00F4te -> Re00E7u par : Tous les participants de la salle
-      // Pourquoi : Emp00EAcher tout nouveau join tant que la salle est verrouill00E9e.
-      // L'00E9tat est persist00E9 dans Firestore (champ `locked`) pour couvrir aussi les
-      // joins via meetingManager.join, et diffus00E9 00E0 la salle en temps r00E9el.
+      // 23e. Verrouiller / deverrouiller la salle (hote)
+      // Envoye par : Hote -> Recu par : Tous les participants de la salle
+      // Pourquoi : Empecher tout nouveau join tant que la salle est verrouillee.
+      // L'etat est persiste dans Firestore (champ `locked`) pour couvrir aussi les
+      // joins via meetingManager.join, et diffuse a la salle en temps reel.
       if (type === "meeting-lock-set") {
         try {
           const { meetingId, roomId, locked } = data;
@@ -5608,8 +5608,8 @@ wss.on("connection", (ws) => {
             ws.send(JSON.stringify({ type: "meeting-error", reason: "Seul l'h\u00F4te peut verrouiller ou d\u00E9verrouiller la salle" }));
             return;
           }
-          // M00EAme liaison de s00E9curit00E9 que meeting-kick : la salle cibl00E9e doit 00EAtre
-          // celle de la r00E9union de l'h00F4te (roomIds pr00E9visibles sinon).
+          // Meme liaison de securite que meeting-kick : la salle ciblee doit etre
+          // celle de la reunion de l'hote (roomIds previsibles sinon).
           const meetingDoc = await db.collection("meetings").doc(meetingId).get();
           const expectedRoomId = meetingDoc.exists ? meetingDoc.data().roomId : null;
           if (!expectedRoomId || roomId !== expectedRoomId) {

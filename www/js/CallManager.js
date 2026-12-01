@@ -3392,7 +3392,7 @@ button, [role="button"] { cursor: pointer; }
         break;
 
       case "meeting-lock-state":
-        // Verrou / d00E9verrouillage de la salle par l'h00F4te (handler d00E9fini dans Meetings.js)
+        // Verrou / deverrouillage de la salle par l'hote (handler defini dans Meetings.js)
         if (window.callManager && window.callManager.handleMeetingLockState) {
           window.callManager.handleMeetingLockState(data);
         }
@@ -8829,22 +8829,22 @@ showLocalStorageOnScreen = () => {
     if (this.groupIsMeeting && !grid.dataset.featuredTileHandler) {
       grid.dataset.featuredTileHandler = "1";
       grid.addEventListener("click", (event) => {
-        // En mode SFU la grille est g00E9r00E9e par MeetingSfu (tuiles sfu-tile) :
-        // re-rendre la grille mesh 00E9craserait les flux LiveKit.
+        // En mode SFU la grille est geree par MeetingSfu (tuiles sfu-tile) :
+        // re-rendre la grille mesh ecraserait les flux LiveKit.
         if (window.MeetingSfu && typeof window.MeetingSfu.isConnected === "function" && window.MeetingSfu.isConnected()) return;
         const tile = event.target.closest(".video-tile");
         if (!tile || !grid.contains(tile)) return;
         const selectedId = Array.from(this.groupTiles.entries()).find(([, element]) => element === tile)?.[0];
         if (!selectedId) return;
-        // Clic sur la tuile 00E9pingl00E9e = d00E9s00E9pingler (retour au spotlight auto).
-        // Clic sur une autre tuile = l'00E9pingler en grand 00E0 la place de l'h00F4te.
+        // Clic sur la tuile epinglee = desepingler (retour au spotlight auto).
+        // Clic sur une autre tuile = l'epingler en grand a la place de l'hote.
         this.meetingUserPinnedId = selectedId === this.meetingUserPinnedId ? null : selectedId;
         this.renderGroupGrid();
       });
     }
     let ids = this.getGroupDisplayIds();
     if (this.groupIsMeeting) {
-      // Priorit00E9 : 00E9pingle explicite de l'utilisateur, sinon l'h00F4te (spotlight auto).
+      // Priorite : epingle explicite de l'utilisateur, sinon l'hote (spotlight auto).
       const featuredId = ids.includes(this.meetingUserPinnedId)
         ? this.meetingUserPinnedId
         : ids.includes(this.meetingCreatedBy) ? this.meetingCreatedBy : ids[0];
