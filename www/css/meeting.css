@@ -4088,3 +4088,76 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
 }
 #pending-requests-panel .pending-request-accept { background: #00a884; }
 #pending-requests-panel .pending-request-deny { background: #ef5350; }
+
+/* ============================================================
+   VERROU DE SALLE / EPINGLER UN PARTICIPANT / QUALITE RESEAU
+   ============================================================ */
+
+/* --- Cadenas du header --- */
+/* Bouton de l'hote : rouge quand la salle est verrouillee */
+.meeting-header .meeting-action-btn.meeting-lock-active {
+  color: #ef5350;
+}
+/* Indicateur pour les non-hotes : visible seulement si verrouille */
+#meeting-lock-indicator {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ef5350;
+  font-size: 16px;
+  margin-right: 2px;
+}
+
+/* --- Badge punaise (tuile epinglee explicitement) --- */
+.video-tile.meeting-user-pinned {
+  border-color: #00a884;
+  box-shadow: 0 0 0 1px rgba(0, 168, 132, 0.45);
+}
+.meeting-pin-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 6;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(0, 168, 132, 0.92);
+  color: #fff;
+  font-size: 11px;
+  pointer-events: none; /* le clic passe a la tuile (des-epingle) */
+}
+.video-tile.meeting-user-pinned .meeting-pin-badge {
+  display: flex;
+}
+
+/* --- Badge qualite reseau (3 barres) --- */
+/* En bas a droite : la main levee occupe deja le coin superieur droit */
+.net-quality-badge {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  z-index: 6;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 16px;
+  padding: 4px 6px;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+.net-quality-badge i {
+  display: inline-block;
+  width: 3px;
+  border-radius: 1px;
+  background: #90a4ae;
+}
+.net-quality-badge i:nth-child(1) { height: 4px; }
+.net-quality-badge i:nth-child(2) { height: 8px; }
+.net-quality-badge i:nth-child(3) { height: 12px; }
+.net-quality-badge[data-level="good"] i { background: #00c853; }
+.net-quality-badge[data-level="fair"] i:nth-child(-n+2) { background: #ffb300; }
+.net-quality-badge[data-level="poor"] i { background: #ef5350; }

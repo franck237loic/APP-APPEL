@@ -3391,6 +3391,13 @@ button, [role="button"] { cursor: pointer; }
         }
         break;
 
+      case "meeting-lock-state":
+        // Verrou / d00E9verrouillage de la salle par l'h00F4te (handler d00E9fini dans Meetings.js)
+        if (window.callManager && window.callManager.handleMeetingLockState) {
+          window.callManager.handleMeetingLockState(data);
+        }
+        break;
+
       case "meeting-chat-message":
         if (window.callManager && window.callManager.handleMeetingChatMessage) {
           window.callManager.handleMeetingChatMessage(data);
@@ -8822,18 +8829,24 @@ showLocalStorageOnScreen = () => {
     if (this.groupIsMeeting && !grid.dataset.featuredTileHandler) {
       grid.dataset.featuredTileHandler = "1";
       grid.addEventListener("click", (event) => {
+        // En mode SFU la grille est g00E9r00E9e par MeetingSfu (tuiles sfu-tile) :
+        // re-rendre la grille mesh 00E9craserait les flux LiveKit.
+        if (window.MeetingSfu && typeof window.MeetingSfu.isConnected === "function" && window.MeetingSfu.isConnected()) return;
         const tile = event.target.closest(".video-tile");
         if (!tile || !grid.contains(tile)) return;
         const selectedId = Array.from(this.groupTiles.entries()).find(([, element]) => element === tile)?.[0];
-        if (!selectedId || selectedId === this.meetingPinnedParticipantId) return;
-        this.meetingPinnedParticipantId = selectedId;
+        if (!selectedId) return;
+        // Clic sur la tuile 00E9pingl00E9e = d00E9s00E9pingler (retour au spotlight auto).
+        // Clic sur une autre tuile = l'00E9pingler en grand 00E0 la place de l'h00F4te.
+        this.meetingUserPinnedId = selectedId === this.meetingUserPinnedId ? null : selectedId;
         this.renderGroupGrid();
       });
     }
     let ids = this.getGroupDisplayIds();
     if (this.groupIsMeeting) {
-      const featuredId = ids.includes(this.meetingPinnedParticipantId)
-        ? this.meetingPinnedParticipantId
+      // Priorit00E9 : 00E9pingle explicite de l'utilisateur, sinon l'h00F4te (spotlight auto).
+      const featuredId = ids.includes(this.meetingUserPinnedId)
+        ? this.meetingUserPinnedId
         : ids.includes(this.meetingCreatedBy) ? this.meetingCreatedBy : ids[0];
       this.meetingPinnedParticipantId = featuredId;
       ids = ids.slice().sort((left, right) => left === featuredId ? -1 : right === featuredId ? 1 : 0);
@@ -8871,6 +8884,9 @@ showLocalStorageOnScreen = () => {
     Array.from(this.groupTiles.keys()).forEach((id) => {
       if (!ids.includes(id)) {
         console.log(`\uD83D\uDDD1\uFE0F [GROUPE] Suppression tuile: ${id}`);
+        // Ne pas garder une epingle sur un participant parti : retour au
+        // spotlight automatique (hote) a la prochaine generation.
+        if (id === this.meetingUserPinnedId) this.meetingUserPinnedId = null;
         const tile = this.groupTiles.get(id);
         const v = tile.querySelector("video");
         if (v) v.srcObject = null;
@@ -8890,6 +8906,16 @@ showLocalStorageOnScreen = () => {
         grid.insertBefore(tile, grid.children[index] || null);
       }
       tile.classList.toggle("meeting-featured-tile", this.groupIsMeeting && index === 0);
+      if (this.groupIsMeeting) {
+        // Badge punaise : visible uniquement sur la tuile \u00E9pingl\u00E9e explicitement.
+        tile.classList.toggle("meeting-user-pinned", id === this.meetingUserPinnedId);
+        if (!tile.querySelector(".meeting-pin-badge")) {
+          const pinBadge = document.createElement("span");
+          pinBadge.className = "meeting-pin-badge";
+          pinBadge.innerHTML = '<i class="fa-solid fa-thumbtack"></i>';
+          tile.appendChild(pinBadge);
+        }
+      }
       this.updateGroupTile(id);
     });
 

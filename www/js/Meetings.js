@@ -128,6 +128,14 @@ Meetings.prototype.resetMeetingState = function(opts) {
   this.currentMeetingTitle = null;
   this.meetingIsInstant = false;
   this.meetingWaitForHost = false;
+  // Verrou de salle / epingle utilisateur / qualite reseau : RAZ complete
+  // (la prochaine reunion repart d'un etat neutre).
+  this.meetingRoomLocked = false;
+  this.meetingUserPinnedId = null;
+  this.stopNetworkQualityMonitor();
+  this.groupNetworkQuality = new Map();
+  this._netQualityLast = new Map();
+  this._lastSelfRtt = null;
   if (clearPending) {
     this.meetingPendingCode = null;
     this.meetingPendingMeetingId = null;
@@ -2135,6 +2143,9 @@ Meetings.prototype.showMeetingScreen = function(data) {
   if (this.meetingScreen) {
     this.meetingScreen.classList.add("active");
     document.body.classList.add("meeting-ui-active");
+    // Re-affichage : resynchroniser verrou + moniteur reseau (l'ecran existe deja).
+    this._updateMeetingLockUI();
+    this.startNetworkQualityMonitor();
     return;
   }
 
@@ -2148,6 +2159,12 @@ Meetings.prototype.showMeetingScreen = function(data) {
             <div class="meeting-time">${new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}</div>
           </div>
           <div class="meeting-actions">
+            ${this.isMeetingHost ? `<button class="meeting-action-btn" id="meeting-lock-btn" aria-label="Verrouiller la salle" data-meeting-action="lock" title="Verrouiller la salle">
+              <i class="fa-solid fa-lock-open"></i>
+            </button>` : ''}
+            <span id="meeting-lock-indicator" aria-label="Salle verrouill\u00E9e" title="Salle verrouill\u00E9e par l'h\u00F4te" style="display:none">
+              <i class="fa-solid fa-lock"></i>
+            </span>
             <button class="meeting-action-btn" aria-label="Participants" data-meeting-action="participants" title="Participants">
               <i class="fa-solid fa-users"></i>
               <span id="participant-count">1</span>
@@ -2220,9 +2237,14 @@ Meetings.prototype.showMeetingScreen = function(data) {
     if (action === "participants") window.meetingParticipants.show(this.currentMeetingId, this.groupRoomId, !!this.isMeetingHost);
     if (action === "chat") window.meetingChat.show(this.currentMeetingId, this.groupRoomId);
     if (action === "copy") this.copyMeetingCode(this.currentMeetingCode);
+    if (action === "lock") this.toggleMeetingRoomLock();
   });
   this.meetingScreen.classList.add("active");
   document.body.classList.add("meeting-ui-active");
+  // Verrou : resynchroniser le bouton/indicateur avec l'etat courant.
+  this._updateMeetingLockUI();
+  // Moniteur de qualite reseau (sans effet en mode SFU : LiveKit gere les badges).
+  this.startNetworkQualityMonitor();
 
   const micButton = document.getElementById("meeting-mic-btn");
   if (micButton) {
@@ -2314,6 +2336,8 @@ Meetings.prototype.stopMeetingTimer = function() {
  */
 Meetings.prototype.closeMeetingScreen = function() {
   this.stopMeetingTimer();
+  // Plus d'ecran : inutile de sonder la qualite reseau (economie batterie).
+  this.stopNetworkQualityMonitor();
 
   if (this.meetingScreen) {
     this.meetingScreen.classList.remove("active");
@@ -2569,6 +2593,233 @@ Meetings.prototype.hostMuteParticipant = function(targetUserId, media, muted = t
   this.showCallToast(muted
     ? (media === "mic" ? "Micro coup\u00E9" : "Cam\u00E9ra coup\u00E9e")
     : (media === "mic" ? "Micro r\u00E9activ\u00E9" : "Cam\u00E9ra r\u00E9activ\u00E9e"));
+};
+
+// ===== VERROU DE SALLE =====
+// L'hote peut verrouiller la reunion en cours : plus personne ne peut la
+// rejoindre (le serveur refuse le join via le champ `locked` de Firestore).
+// L'etat arrive a tous via "meeting-lock-state" ; l'hote bascule son UI
+// de facon optimiste des le clic.
+
+/**
+ * toggleMeetingRoomLock() - (Hote) Verrouille ou deverrouille la salle de reunion en cours.
+ * Reserve a isMeetingHost avec groupRoomId et currentMeetingId : sinon toast "Action reservee a
+ * l'hote" et sortie. Inverse this.meetingRoomLocked, envoie le signal WS "meeting-lock-set"
+ * {meetingId, roomId, locked} et met a jour l'UI tout de suite (bascule optimiste) : le serveur
+ * confirme ensuite via meeting-lock-state (diffuse a toute la salle) ou refuse via meeting-error.
+ * Affiche un toast local de confirmation ("Salle verrouillee" / "Salle deverrouillee").
+ */
+Meetings.prototype.toggleMeetingRoomLock = function() {
+  if (!this.isMeetingHost) {
+    this.showCallToast("Action r\u00E9serv\u00E9e \u00E0 l'h\u00F4te");
+    return;
+  }
+  if (!this.groupRoomId || !this.currentMeetingId) return;
+  const locked = !this.meetingRoomLocked;
+  // Bascule optimiste : l'UI change des le clic, la confirmation serveur
+  // (meeting-lock-state) resynchronisera tout le monde avec la meme valeur.
+  this.meetingRoomLocked = locked;
+  this.sendSignal({
+    type: "meeting-lock-set",
+    meetingId: this.currentMeetingId,
+    roomId: this.groupRoomId,
+    locked,
+  });
+  this._updateMeetingLockUI();
+  this.showCallToast(locked ? "Salle verrouill\u00E9e \u2014 personne ne peut plus rejoindre" : "Salle d\u00E9verrouill\u00E9e");
+};
+
+/**
+ * handleMeetingLockState(data) - Recoit "meeting-lock-state" : l'etat du verrou de la salle a change.
+ * Ignore data sans booleen locked ou concerne une autre reunion (meetingId different). Met a jour
+ * meetingRoomLocked puis l'UI (_updateMeetingLockUI : cadenas du header). Si le changement vient
+ * d'un autre (data.by different de myId), affiche le toast "L'hote a verrouille/deverrouille la
+ * salle" ; l'hote a l'origine de l'action ne se repete pas son propre toast.
+ */
+Meetings.prototype.handleMeetingLockState = function(data) {
+  if (!data || typeof data.locked !== "boolean") return;
+  if (data.meetingId && this.currentMeetingId && data.meetingId !== this.currentMeetingId) return;
+  const changed = this.meetingRoomLocked !== data.locked;
+  this.meetingRoomLocked = data.locked;
+  this._updateMeetingLockUI();
+  if (changed && data.by && data.by !== this.myId) {
+    this.showCallToast(data.locked ? "L'h\u00F4te a verrouill\u00E9 la salle" : "L'h\u00F4te a d\u00E9verrouill\u00E9 la salle");
+  }
+};
+
+/**
+ * _updateMeetingLockUI() - Synchronise l'interface du verrou de salle avec l'etat meetingRoomLocked.
+ * Bouton #meeting-lock-btn (hote uniquement) : icone fa-lock/fa-lock-open, classe "meeting-lock-active"
+ * et libelle title selon l'etat. Indicateur #meeting-lock-indicator (non-hotes) : visible seulement
+ * quand la salle est verrouillee. Sans effet si les elements n'existent pas (ecran ferme).
+ */
+Meetings.prototype._updateMeetingLockUI = function() {
+  const btn = document.getElementById("meeting-lock-btn");
+  if (btn) {
+    btn.classList.toggle("meeting-lock-active", !!this.meetingRoomLocked);
+    btn.innerHTML = this.meetingRoomLocked
+      ? '<i class="fa-solid fa-lock"></i>'
+      : '<i class="fa-solid fa-lock-open"></i>';
+    btn.title = this.meetingRoomLocked ? "Salle verrouill\u00E9e \u2014 cliquer pour d\u00E9verrouiller" : "Verrouiller la salle";
+  }
+  const indicator = document.getElementById("meeting-lock-indicator");
+  if (indicator) indicator.style.display = this.meetingRoomLocked ? "" : "none";
+};
+
+// ===== QUALITE RESEAU (mode mesh) =====
+// Sondage periodique des RTCPeerConnection via getStats() : perte de paquets
+// (delta entre 2 sondages), RTT (paire de candidats nomin00E9e) et jitter.
+// Chaque participant recoit un badge vert/orange/rouge sur sa tuile.
+// En mode SFU, LiveKit fournit deja ConnectionQualityChanged (MeetingSfu.js).
+
+// Intervalle de sondage : 5 s = bon compromis fraicheur/batterie.
+Meetings.NETWORK_POLL_INTERVAL_MS = 5000;
+
+/**
+ * classifyNetworkQuality(rttMs, lossPct, jitterSec) - Convertit des mesures reseau en niveau affichable.
+ * Seuils inspir00E9s des recommandations WebRTC : poor au-dela de 300 ms de RTT, 8% de perte ou 100 ms
+ * de jitter ; fair au-dela de 150 ms, 3% ou 50 ms ; sinon good. rttMs peut etre null (jamais mesure).
+ * Retour : "good" | "fair" | "poor".
+ */
+Meetings.classifyNetworkQuality = function(rttMs, lossPct, jitterSec) {
+  if (rttMs != null && rttMs > 300) return "poor";
+  if (lossPct > 8 || jitterSec > 0.1) return "poor";
+  if (rttMs != null && rttMs > 150) return "fair";
+  if (lossPct > 3 || jitterSec > 0.05) return "fair";
+  return "good";
+};
+
+/**
+ * startNetworkQualityMonitor() - Arme le sondage periodique de qualite reseau de la reunion.
+ * Ne fait rien si meetingNetworkTimer existe deja. setInterval toutes les NETWORK_POLL_INTERVAL_MS
+ * appelant _pollNetworkQuality, plus un premier sondage a 1,5 s (le temps que les connexions WebRTC
+ * s'etablissent). Arme par showMeetingScreen ; arrete par closeMeetingScreen et resetMeetingState.
+ */
+Meetings.prototype.startNetworkQualityMonitor = function() {
+  if (this.meetingNetworkTimer) return;
+  this.meetingNetworkTimer = setInterval(() => {
+    this._pollNetworkQuality();
+  }, Meetings.NETWORK_POLL_INTERVAL_MS);
+  // Premier sondage differe : les paires ICE ne sont pas encore candidates
+  // a la creation de la grille.
+  setTimeout(() => {
+    if (this.groupIsMeeting) this._pollNetworkQuality();
+  }, 1500);
+};
+
+/**
+ * stopNetworkQualityMonitor() - Annule le setInterval du sondage reseau et remet meetingNetworkTimer a null.
+ * Sans effet si aucun timer n'est arme. Les badges deja affiches restent en place : ils disparaitront
+ * avec leurs tuiles a la fermeture de l'ecran.
+ */
+Meetings.prototype.stopNetworkQualityMonitor = function() {
+  if (this.meetingNetworkTimer) {
+    clearInterval(this.meetingNetworkTimer);
+    this.meetingNetworkTimer = null;
+  }
+};
+
+/**
+ * _pollNetworkQuality() - Mesure la qualite de chaque connexion WebRTC et met a jour les badges.
+ * Sort sans rien faire hors reunion (groupIsMeeting) ou en mode SFU connecte (badges geres par
+ * LiveKit). Pour chaque peer de groupPeers : getStats() -> _qualityFromStats (perte, RTT, jitter)
+ * puis _applyNetworkQuality. Mon propre badge utilise le meilleur RTT mesure parmi les connexions
+ * actives (pas de perte mesurable en emission sans senderStats, on reste honnete sur le RTT seul).
+ * Les erreurs getStats sont avalees : un navigateur sans support degrade sans casser la reunion.
+ */
+Meetings.prototype._pollNetworkQuality = async function() {
+  if (!this.groupIsMeeting) return;
+  // Mode SFU : la qualite vient des evenements LiveKit (ConnectionQualityChanged).
+  if (window.MeetingSfu?.isConnected && window.MeetingSfu.isConnected()) return;
+  this._lastSelfRtt = null;
+  for (const [userId, peer] of this.groupPeers) {
+    if (!peer || !peer.pc || typeof peer.pc.getStats !== "function") continue;
+    try {
+      const stats = await peer.pc.getStats();
+      const quality = this._qualityFromStats(stats, userId);
+      if (!quality) continue;
+      this._applyNetworkQuality(userId, quality.level, quality.rttMs);
+      // Meilleur aller-retour observ00E9 = approximation de MA qualite reseau.
+      if (quality.rttMs != null && (this._lastSelfRtt == null || quality.rttMs < this._lastSelfRtt)) {
+        this._lastSelfRtt = quality.rttMs;
+      }
+    } catch (e) { /* stats indisponibles pour ce peer : on retentera au prochain sondage */ }
+  }
+  if (this._lastSelfRtt != null) {
+    this._applyNetworkQuality(this.myId, Meetings.classifyNetworkQuality(this._lastSelfRtt, 0, 0), this._lastSelfRtt);
+  }
+};
+
+/**
+ * _qualityFromStats(stats, userId) - Extrait niveau et RTT d'un rapport getStats d'une RTCPeerConnection.
+ * Lit les inbound-rtp VIDEO (perte cumulee, paquets recus, jitter) et la paire de candidats nominatee
+ * (currentRoundTripTime en secondes -> ms). La perte est calculee en DELTA depuis le sondage precedent
+ * (compteurs cumulatifs stores dans _netQualityLast : la valeur brute serait figee sur toute la
+ * reunion). userId sert de cle de memoire ; sans historique (premier sondage) perte = 0%.
+ * Retour : { level, rttMs } ou null si rien de mesurable.
+ */
+Meetings.prototype._qualityFromStats = function(stats, userId) {
+  let packetsLost = 0;
+  let packetsReceived = 0;
+  let jitterSec = 0;
+  let rttMs = null;
+  stats.forEach((report) => {
+    const kind = report.kind || report.mediaType;
+    if (report.type === "inbound-rtp" && kind === "video") {
+      if (typeof report.packetsLost === "number" && report.packetsLost >= 0) packetsLost += report.packetsLost;
+      if (typeof report.packetsReceived === "number") packetsReceived += report.packetsReceived;
+      if (typeof report.jitter === "number") jitterSec = Math.max(jitterSec, report.jitter);
+    }
+    if (report.type === "candidate-pair" && typeof report.currentRoundTripTime === "number"
+        && (report.nominated || report.state === "succeeded")) {
+      rttMs = Math.round(report.currentRoundTripTime * 1000);
+    }
+  });
+  if (rttMs == null && packetsReceived === 0) return null;
+  // Delta de perte depuis le sondage precedent (sinon ratio cumulatif fige).
+  this._netQualityLast = this._netQualityLast || new Map();
+  const last = this._netQualityLast.get(userId);
+  let lossPct = 0;
+  if (last && packetsReceived >= last.received) {
+    const deltaReceived = packetsReceived - last.received;
+    const deltaLost = Math.max(0, packetsLost - last.lost);
+    lossPct = deltaReceived + deltaLost > 0 ? (deltaLost * 100) / (deltaReceived + deltaLost) : 0;
+  }
+  this._netQualityLast.set(userId, { received: packetsReceived, lost: packetsLost });
+  return { level: Meetings.classifyNetworkQuality(rttMs, lossPct, jitterSec), rttMs };
+};
+
+/**
+ * _applyNetworkQuality(userId, level, rttMs) - Memorise la qualite d'un participant et rafraichit sa tuile.
+ * Ecrit groupNetworkQuality (Map userId -> {level, rttMs}) puis, si la tuile existe dans groupTiles,
+ * dessine/met a jour le badge via _renderNetworkBadge. Sans effet sans userId.
+ */
+Meetings.prototype._applyNetworkQuality = function(userId, level, rttMs) {
+  if (!userId) return;
+  this.groupNetworkQuality = this.groupNetworkQuality || new Map();
+  this.groupNetworkQuality.set(userId, { level, rttMs });
+  const tile = this.groupTiles && this.groupTiles.get(userId);
+  if (tile) this._renderNetworkBadge(tile, level, rttMs);
+};
+
+/**
+ * _renderNetworkBadge(tile, level, rttMs) - Dessine ou met a jour le badge de qualite reseau d'une tuile.
+ * Cree au besoin un span.net-quality-badge (3 barres verticales) enfant de la tuile, pose data-level
+ * ("good"|"fair"|"poor" : la couleur vient du CSS) et un title explicite ("Qualite reseau bonne
+ * (42 ms)"). Sans effet sans tuile.
+ */
+Meetings.prototype._renderNetworkBadge = function(tile, level, rttMs) {
+  if (!tile) return;
+  let badge = tile.querySelector(".net-quality-badge");
+  if (!badge) {
+    badge = document.createElement("span");
+    badge.className = "net-quality-badge";
+    badge.innerHTML = "<i></i><i></i><i></i>";
+    tile.appendChild(badge);
+  }
+  badge.dataset.level = level;
+  const label = level === "good" ? "bonne" : level === "fair" ? "moyenne" : "faible";
+  badge.title = rttMs != null ? `Qualit\u00E9 r\u00E9seau ${label} (${rttMs} ms)` : "Qualit\u00E9 r\u00E9seau inconnue";
 };
 
 /**

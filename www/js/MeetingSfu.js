@@ -77,6 +77,27 @@
   }
 
   // ------------------------------------------------------------
+  // setQualityBadge(wrap, level) - badge qualite reseau sur une tuile
+  // ------------------------------------------------------------
+  // LiveKit remonte la qualite de connexion de chaque participant
+  // (excellent / good / decent / poor / lost). On la traduit en 3 niveaux
+  // affichables et on dessine le MEME badge que le mode mesh (classes
+  // .net-quality-badge partagees dans meeting.css).
+  function setQualityBadge(wrap, level) {
+    if (!wrap) return;
+    let badge = wrap.querySelector(".net-quality-badge");
+    if (!badge) {
+      badge = document.createElement("span");
+      badge.className = "net-quality-badge";
+      badge.innerHTML = "<i></i><i></i><i></i>";
+      wrap.appendChild(badge);
+    }
+    badge.dataset.level = level;
+    const label = level === "good" ? "bonne" : level === "fair" ? "moyenne" : "faible";
+    badge.title = `Qualit\u00E9 r\u00E9seau ${label}`;
+  }
+
+  // ------------------------------------------------------------
   // getGrid() \u2014 retrouve la grille vid\u00E9o des r\u00E9unions
   // ------------------------------------------------------------
   // Renvoie l'\u00E9l\u00E9ment #meeting-video-grid (la grille o\u00F9 s'affichent
@@ -249,6 +270,17 @@
       state.tiles.forEach((entry, identity) => {
         entry.wrap.classList.toggle("is-speaking", speakingIds.has(identity));
       });
+    });
+    // Qualit\u00E9 de connexion calcul\u00E9e par le SFU pour chaque participant
+    // (et pour moi-m\u00EAme) \u2192 badge vert/orange/rouge sur la tuile.
+    room.on(client.RoomEvent.ConnectionQualityChanged, (quality, participant) => {
+      if (quality === "unknown") return;
+      const level = (quality === "excellent" || quality === "good") ? "good"
+        : quality === "decent" ? "fair" : "poor";
+      const isSelf = participant === room.localParticipant;
+      const entry = isSelf ? state.selfTile : state.tiles.get(participant.identity);
+      if (!entry) return;
+      setQualityBadge(entry.wrap, level);
     });
     // D\u00E9connexion du SFU (coupure r\u00E9seau, serveur down, kick...) \u2192
     // nettoyer l'\u00E9tat. NB : pas de repli automatique ICI ; le repli

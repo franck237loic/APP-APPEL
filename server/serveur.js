@@ -1895,6 +1895,13 @@ class MeetingManager {
       return { success: false, reason: "R\u00E9union termin\u00E9e" };
     }
 
+    // SALLE VERROUILL00C9E : quand l'h00F4te verrouille la r00E9union en cours, plus
+    // personne ne peut la rejoindre (m00EAme un utilisateur d00E9j00E0 approuv00E9).
+    // L'h00F4te lui-m00EAme passe toujours : il doit pouvoir rouvrir sa propre salle.
+    if (meeting.locked === true && meeting.createdBy !== userId) {
+      return { success: false, reason: "La r\u00E9union est verrouill\u00E9e par l'h\u00F4te" };
+    }
+
     const now = Date.now();
     const meetingStart = meeting.scheduledAt;
 
@@ -4694,6 +4701,12 @@ wss.on("connection", (ws) => {
             return;
           }
 
+          // Salle verrouill00E9e par l'h00F4te : refus imm00E9diat (l'h00F4te passe toujours).
+          if (meeting.locked === true && meeting.createdBy !== ws.userId) {
+            ws.send(JSON.stringify({ type: "meeting-error", reason: "La r\u00E9union est verrouill\u00E9e par l'h\u00F4te" }));
+            return;
+          }
+
           const result = await meetingManager.join(code, ws.userId);
 
           if (result.success) {
@@ -5433,6 +5446,59 @@ wss.on("connection", (ws) => {
           }
         } catch (e) {
           console.error("[MEETING] host-mute error:", e);
+        }
+        return;
+      }
+
+      // 23e. Verrouiller / d00E9verrouiller la salle (h00F4te)
+      // Envoy00E9 par : H00F4te -> Re00E7u par : Tous les participants de la salle
+      // Pourquoi : Emp00EAcher tout nouveau join tant que la salle est verrouill00E9e.
+      // L'00E9tat est persist00E9 dans Firestore (champ `locked`) pour couvrir aussi les
+      // joins via meetingManager.join, et diffus00E9 00E0 la salle en temps r00E9el.
+      if (type === "meeting-lock-set") {
+        try {
+          const { meetingId, roomId, locked } = data;
+          if (!ws.userId) return;
+          if (!meetingId || typeof meetingId !== "string" || meetingId.length > 100
+              || !roomId || typeof roomId !== "string" || roomId.length > 100) return;
+          const isHost = await meetingManager.isHost(meetingId, ws.userId);
+          if (!isHost) {
+            ws.send(JSON.stringify({ type: "meeting-error", reason: "Seul l'h\u00F4te peut verrouiller ou d\u00E9verrouiller la salle" }));
+            return;
+          }
+          // M00EAme liaison de s00E9curit00E9 que meeting-kick : la salle cibl00E9e doit 00EAtre
+          // celle de la r00E9union de l'h00F4te (roomIds pr00E9visibles sinon).
+          const meetingDoc = await db.collection("meetings").doc(meetingId).get();
+          const expectedRoomId = meetingDoc.exists ? meetingDoc.data().roomId : null;
+          if (!expectedRoomId || roomId !== expectedRoomId) {
+            ws.send(JSON.stringify({ type: "meeting-error", reason: "Salle invalide pour cette r\u00E9union" }));
+            return;
+          }
+          const room = roomManager.rooms.get(roomId);
+          if (!room) return;
+
+          const lockedState = locked !== false;
+          room.locked = lockedState;
+          // Persistance non bloquante : le refus de join lit ce champ.
+          db.collection("meetings").doc(meetingId).update({ locked: lockedState })
+            .catch((error) => console.warn("[MEETING] Persistance lock:", error.message));
+
+          const lockMsg = JSON.stringify({
+            type: "meeting-lock-state",
+            meetingId,
+            roomId,
+            locked: lockedState,
+            by: ws.userId,
+          });
+          for (const [participantId] of room.participants) {
+            const user = users.get(participantId);
+            if (user?.ws && user.ws.readyState === WebSocket.OPEN) {
+              user.ws.send(lockMsg);
+            }
+          }
+          console.log(`\uD83D\uDD12 [MEETING] Salle ${roomId} ${lockedState ? "verrouill\u00E9e" : "d\u00E9verrouill\u00E9e"} par l'h\u00F4te ${ws.userId}`);
+        } catch (e) {
+          console.error("[MEETING] lock error:", e);
         }
         return;
       }
