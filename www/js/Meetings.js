@@ -5969,6 +5969,10 @@ Meetings.MeetingChat = class MeetingChat {
         </div>
 
         <div class="chat-input-container">
+          <input type="file" id="chat-file-input" style="display:none">
+          <button type="button" class="chat-file-btn" onclick="window.meetingChat.pickFile()" title="Partager un fichier" aria-label="Partager un fichier">
+            <i class="fa-solid fa-paperclip"></i>
+          </button>
           <input type="text" id="chat-input" class="chat-input" maxlength="1000" placeholder="\u00C9crire un message..."
                  onkeypress="if(event.key === 'Enter') window.meetingChat.sendMessage()">
           <button class="chat-send-btn" onclick="window.meetingChat.sendMessage()">
@@ -6040,13 +6044,25 @@ Meetings.MeetingChat = class MeetingChat {
     }
 
     let html = "";
-    this.messages.forEach(msg => {
+    this.messages.forEach((msg, index) => {
       const isOwn = msg.userId === window.callManager?.myId;
       const time = new Date(Number(msg.timestamp) || Date.now()).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 
+      // Piece jointe (partage de fichier) : bulle dediee sous le texte,
+      // cliquable pour telecharger via l'URL tokenisee du serveur.
+      const attachmentBlock = msg.attachment ? `
+        <div class="chat-attachment" data-msg-index="${index}" title="T\u00E9l\u00E9charger">
+          <i class="fa-solid fa-file"></i>
+          <span class="chat-attachment-info">
+            <span class="chat-attachment-name">${this.escapeHtml(msg.attachment.name || "fichier")}</span>
+            <span class="chat-attachment-size">${this.formatFileSize(msg.attachment.size || 0)}</span>
+          </span>
+          <i class="fa-solid fa-download"></i>
+        </div>` : "";
+
       html += `
         <div class="chat-message ${isOwn ? 'own' : 'other'}">
-          <div class="chat-message-content">${this.escapeHtml(msg.message)}</div>
+          <div class="chat-message-content">${this.escapeHtml(msg.message)}${attachmentBlock}</div>
           <div class="chat-message-meta">
             ${!isOwn ? `${this.escapeHtml(msg.displayName || msg.userId || 'Participant')} \u2022 ` : ''}${time}
           </div>
@@ -6056,6 +6072,14 @@ Meetings.MeetingChat = class MeetingChat {
 
     messagesContainer.innerHTML = html;
     messagesContainer.scrollTop = messagesContainer.scrollHeight;
+
+    // Liaison des clics sur les pieces jointes (delegation par index de message)
+    messagesContainer.querySelectorAll(".chat-attachment").forEach((element) => {
+      element.addEventListener("click", () => {
+        const message = this.messages[Number(element.dataset.msgIndex)];
+        if (message) this.downloadAttachment(message);
+      });
+    });
   }
 
   /**
@@ -6110,6 +6134,135 @@ Meetings.MeetingChat = class MeetingChat {
       console.error("Erreur envoi message:", error);
       window.callManager?.showCallToast("Erreur lors de l'envoi");
     }
+  }
+
+  // ============================================================
+  // PARTAGE DE FICHIERS DANS LE CHAT DE REUNION
+  // Modele de la musique d'attente : le binaire part en HTTP (jamais en
+  // WebSocket), puis un message WS LEGER annonce l'URL tokenisee.
+  // ============================================================
+
+  /**
+   * pickFile() - Ouvre le selecteur de fichiers du systeme puis lance le partage.
+   * Reinitialise l'input (sinon re-s00E9lectionner le meme fichier ne declenche
+   * pas "change") et branche onchange -> shareFile(File).
+   */
+  pickFile() {
+    const input = document.getElementById("chat-file-input");
+    if (!input) return;
+    input.value = "";
+    input.onchange = () => {
+      const file = input.files && input.files[0];
+      if (file) this.shareFile(file);
+    };
+    input.click();
+  }
+
+  /**
+   * shareFile(file) - Televerse un fichier en HTTP puis l'annonce dans le chat via WS.
+   * Etapes : (1) validations (taille max Meetings.MeetingChat.MAX_FILE_BYTES, reunion ouverte) ;
+   * (2) POST binaire vers /api/meeting/{meetingId}/file-upload (query userId, token, name, mime)
+   * qui repond { ok, idx, size } ; (3) signal WS "meeting-chat-message" avec
+   * attachment = { idx, name, mime, size } : le serveur verifie que l'upload existe et
+   * appartient bien a l'expediteur, construit l'URL tokenisee et diffuse le message a la
+   * salle (echo inclus, comme un texte). L'affichage final vient de l'echo serveur.
+   * Echecs : toast explicite, jamais bloquant pour la reunion.
+   */
+  async shareFile(file) {
+    if (!file) return;
+    const cm = window.callManager;
+    if (!cm) return;
+    if (file.size > Meetings.MeetingChat.MAX_FILE_BYTES) {
+      cm.showCallToast("Fichier trop volumineux (max 25 Mo)");
+      return;
+    }
+    const meetingId = this.currentMeetingId || cm.currentMeetingId;
+    const roomId = this.currentRoomId || cm.groupRoomId;
+    if (!meetingId || !roomId) {
+      cm.showCallToast("Le partage de fichiers fonctionne pendant la r\u00E9union");
+      return;
+    }
+    const base = (CallManager.HTTP_SERVER_URL || "").replace(/\/$/, "");
+    cm.showCallToast(`Envoi de \u00AB ${file.name} \u00BB...`);
+    try {
+      const bytes = await file.arrayBuffer();
+      const query = new URLSearchParams({
+        userId: cm.myId || "",
+        token: cm.authToken || "",
+        name: file.name || "fichier",
+        mime: file.type || "application/octet-stream",
+      });
+      const response = await fetch(
+        `${base}/api/meeting/${encodeURIComponent(meetingId)}/file-upload?${query.toString()}`,
+        { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: bytes },
+      );
+      if (!response.ok) {
+        const errText = await response.json().catch(() => ({}));
+        throw new Error(errText.error || `HTTP ${response.status}`);
+      }
+      const result = await response.json();
+      // Annonce legere en WS (jamais le binaire). Le texte du message porte le
+      // nom du fichier (la validation serveur exige un message non vide).
+      const sent = cm.sendSignal({
+        type: "meeting-chat-message",
+        roomId,
+        meetingId,
+        message: file.name || "Fichier partag\u00E9",
+        attachment: { idx: result.idx, name: file.name, mime: file.type || "application/octet-stream", size: file.size },
+        clientMessageId: `file_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`,
+      });
+      cm.showCallToast(sent ? "Fichier envoy\u00E9" : "Fichier t\u00E9l\u00E9vers\u00E9 \u2014 annonce en attente de connexion");
+    } catch (error) {
+      console.error("[MEETING CHAT] Partage de fichier impossible :", error);
+      cm.showCallToast(error && error.message ? `Envoi impossible : ${error.message}` : "Envoi du fichier impossible");
+    }
+  }
+
+  /**
+   * downloadAttachment(message) - Telecharge une piece jointe via son URL tokenisee.
+   * Resout l'URL relative du message contre HTTP_SERVER_URL, recupere le blob
+   * (fetch : CORS autorise vers notre propre serveur) et declenche un clic sur
+   * un <a download> programme. Echec (hors ligne, token expire) : repli sur
+   * l'ouverture de l'URL + toast. L'URL est symboliquement "perimee" si le
+   * serveur a redemarre (stockage en RAM) : le message reste visible mais le
+   * telechargement echouera proprement.
+   */
+  async downloadAttachment(message) {
+    const cm = window.callManager;
+    const attachment = message && message.attachment;
+    if (!attachment || !attachment.url || !cm) return;
+    const base = (CallManager.HTTP_SERVER_URL || "").replace(/\/$/, "");
+    const url = /^(https?:)?\/\//.test(attachment.url)
+      ? attachment.url
+      : `${base}${attachment.url.startsWith("/") ? "" : "/"}${attachment.url}`;
+    cm.showCallToast("T\u00E9l\u00E9chargement en cours...");
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const blob = await response.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = attachment.name || "fichier";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      // Le blob reste vivant 30 s : le temps que le telechargement demarre.
+      setTimeout(() => URL.revokeObjectURL(objectUrl), 30000);
+    } catch (error) {
+      console.error("[MEETING CHAT] Telechargement impossible :", error);
+      cm.showCallToast("T\u00E9l\u00E9chargement impossible \u2014 le fichier n'est plus disponible");
+    }
+  }
+
+  /**
+   * formatFileSize(bytes) - Taille lisible ("842 o", "12,5 Ko", "3,2 Mo").
+   */
+  formatFileSize(bytes) {
+    const size = Number(bytes) || 0;
+    if (size < 1024) return `${size} o`;
+    if (size < 1024 * 1024) return `${(size / 1024).toFixed(1).replace(".", ",")} Ko`;
+    return `${(size / (1024 * 1024)).toFixed(1).replace(".", ",")} Mo`;
   }
 
   /**
@@ -6185,6 +6338,10 @@ Meetings.MeetingChat = class MeetingChat {
     this.currentRoomId = null;
   }
 };
+
+// Taille max d'un fichier partage dans le chat de reunion (25 Mo) :
+// aligne sur MEETING_FILE_MAX_BYTES du serveur (serveur.js).
+Meetings.MeetingChat.MAX_FILE_BYTES = 25 * 1024 * 1024;
 
 // Instances utilis\u00E9es par les fonctions CallManager et l'interface.
 const meetingService = new Meetings.MeetingService();

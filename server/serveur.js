@@ -3079,6 +3079,124 @@ app.post("/api/meeting/:meetingId/waiting-music-finalize", async (req, res) => {
   }
 });
 
+// ============================================================
+// PARTAGE DE FICHIERS EN REUNION VIA HTTP (binaire brut, HORS WebSocket)
+// Modele identique a la musique d'attente : l'expediteur televerse le
+// fichier en HTTP (un gros binaire en WebSocket gelait l'event loop),
+// puis l'annonce dans le chat via un message WS leger (URL + meta).
+// Les destinataires telechargent via l'URL tokenisee.
+// ============================================================
+const meetingFileShares = new Map(); // meetingId -> { files: [{name, mime, buf, uploadedBy, timestamp}], updatedAt }
+const MEETING_FILE_SHARE_TTL_MS = 2 * 60 * 60 * 1000; // purge 2 h apres le dernier envoi
+const MEETING_FILE_MAX_BYTES = 25 * 1024 * 1024;       // 25 Mo par fichier
+const MEETING_FILE_MAX_TOTAL_BYTES = 50 * 1024 * 1024; // 50 Mo au total par reunion
+const meetingFileTokenCache = new Map(); // meetingId -> token ephemere
+
+function getMeetingFileToken(meetingId) {
+  let token = meetingFileTokenCache.get(meetingId);
+  if (!token) {
+    token = crypto.randomBytes(24).toString("hex");
+    meetingFileTokenCache.set(meetingId, token);
+  }
+  return token;
+}
+
+function pruneMeetingFileShares() {
+  const now = Date.now();
+  for (const [key, entry] of meetingFileShares) {
+    if (now - entry.updatedAt > MEETING_FILE_SHARE_TTL_MS) meetingFileShares.delete(key);
+  }
+}
+
+// Auth du depot : utilisateur enregistre + reunion active + participant reel
+// (hote, approuve, dans la salle live ou dans la salle d'attente).
+async function authorizeMeetingFileUpload(req, res, meetingId) {
+  const userId = String(req.query.userId || "");
+  const token = String(req.query.token || "");
+  if (!userId || !validateAuthToken(userId, token)) {
+    res.status(403).json({ error: "Authentification invalide ou expir\u00E9e" });
+    return null;
+  }
+  const doc = await db.collection("meetings").doc(meetingId).get();
+  if (!doc.exists) {
+    res.status(404).json({ error: "R\u00E9union introuvable" });
+    return null;
+  }
+  const meeting = doc.data();
+  if (meeting.status === "ended" || meeting.status === "cancelled") {
+    res.status(409).json({ error: "R\u00E9union termin\u00E9e ou annul\u00E9e" });
+    return null;
+  }
+  const isCreator = meeting.createdBy === userId;
+  const isApproved = Array.isArray(meeting.approvedUsers) && meeting.approvedUsers.includes(userId);
+  const liveRoom = meeting.roomId ? roomManager.rooms.get(meeting.roomId) : null;
+  const inLiveRoom = !!(liveRoom && liveRoom.participants.has(userId));
+  const waitingRoom = roomManager.rooms.get(`room_waiting_${meetingId}`);
+  const inWaitingRoom = !!(waitingRoom && waitingRoom.participants.has(userId));
+  if (!isCreator && !isApproved && !inLiveRoom && !inWaitingRoom) {
+    res.status(403).json({ error: "Seuls les participants peuvent partager un fichier" });
+    return null;
+  }
+  return meeting;
+}
+
+// 1) Depot d'un fichier (corps = octets bruts). Repond { ok, idx, size } :
+// l'idx est requis par l'annonce WS (meeting-chat-message + attachment).
+app.post(
+  "/api/meeting/:meetingId/file-upload",
+  express.raw({ type: () => true, limit: `${MEETING_FILE_MAX_BYTES}b` }),
+  async (req, res) => {
+    try {
+      const { meetingId } = req.params;
+      const meeting = await authorizeMeetingFileUpload(req, res, meetingId);
+      if (!meeting) return;
+      pruneMeetingFileShares();
+      const name = String(req.query.name || "fichier").slice(0, 200);
+      const mime = String(req.query.mime || "application/octet-stream").slice(0, 100);
+      const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      if (!buf.length) return res.status(400).json({ error: "Corps vide" });
+      if (buf.length > MEETING_FILE_MAX_BYTES) {
+        return res.status(413).json({ error: "Fichier trop volumineux (max 25 Mo)" });
+      }
+      const entry = meetingFileShares.get(meetingId) || { files: [], updatedAt: Date.now() };
+      const total = entry.files.reduce((sum, f) => sum + f.buf.length, 0) + buf.length;
+      if (total > MEETING_FILE_MAX_TOTAL_BYTES) {
+        return res.status(413).json({ error: "Trop de fichiers pour cette r\u00E9union (max 50 Mo au total)" });
+      }
+      const file = { name, mime, buf, uploadedBy: String(req.query.userId), timestamp: Date.now() };
+      entry.files.push(file);
+      entry.updatedAt = Date.now();
+      meetingFileShares.set(meetingId, entry);
+      const idx = entry.files.indexOf(file);
+      console.log(`[MEETING] Fichier partag\u00E9 : ${name} (${buf.length} o, idx ${idx}) par ${file.uploadedBy}`);
+      res.json({ ok: true, idx, size: buf.length });
+    } catch (error) {
+      console.error("\u274C Erreur upload fichier reunion :", error);
+      res.status(500).json({ error: "Erreur serveur" });
+    }
+  },
+);
+
+// 2) Telechargement tokenise (l'URL est diffusee dans le chat par le WS).
+app.get("/api/meeting/:meetingId/file/:idx", (req, res) => {
+  const { meetingId, idx } = req.params;
+  const token = String(req.query.token || "");
+  if (!token || token !== meetingFileTokenCache.get(meetingId)) {
+    return res.status(403).json({ error: "Token invalide ou expir\u00E9" });
+  }
+  const entry = meetingFileShares.get(meetingId);
+  const i = parseInt(idx, 10);
+  if (!entry || !Number.isInteger(i) || i < 0 || i >= entry.files.length) {
+    return res.status(404).json({ error: "Fichier introuvable" });
+  }
+  const file = entry.files[i];
+  res.setHeader("Content-Type", file.mime || "application/octet-stream");
+  res.setHeader("Content-Length", file.buf.length);
+  res.setHeader("Content-Disposition", `attachment; filename*=UTF-8''${encodeURIComponent(file.name)}`);
+  res.setHeader("Cache-Control", "private, max-age=600");
+  res.end(file.buf);
+});
+
 // Token SFU LiveKit \u00E0 la demande : bascule tardive, reconnexion apr\u00E8s une
 // coupure pendant une r\u00E9union SFU, ou token expir\u00E9 (TTL 6 h).
 app.get("/api/meeting/:meetingId/sfu-token", async (req, res) => {
@@ -5261,6 +5379,30 @@ wss.on("connection", (ws) => {
           displayName: getUserDisplayName(ws.userId) || ws.userId,
           timestamp: Date.now(),
         };
+
+        // Piece jointe (partage de fichier) : optionnelle. Le fichier a DEJA
+        // ete televerse via HTTP (/file-upload) ; on verifie ici qu'il existe
+        // et appartient bien a l'expediteur (sinon n'importe qui pourrait
+        // annoncer l'idx d'un fichier d'un autre), puis on construit l'URL
+        // tokenisee que les destinataires utiliseront pour telecharger.
+        if (data.attachment && typeof data.attachment === "object") {
+          const wantedIdx = Number(data.attachment.idx);
+          const shareEntry = meetingFileShares.get(meetingId);
+          const sharedFile = shareEntry && Number.isInteger(wantedIdx)
+            ? shareEntry.files[wantedIdx]
+            : null;
+          if (sharedFile && sharedFile.uploadedBy === ws.userId) {
+            chatMessage.attachment = {
+              idx: wantedIdx,
+              name: sharedFile.name,
+              mime: sharedFile.mime,
+              size: sharedFile.buf.length,
+              url: `/api/meeting/${encodeURIComponent(meetingId)}/file/${wantedIdx}?token=${getMeetingFileToken(meetingId)}`,
+            };
+          } else {
+            console.warn(`[MEETING CHAT] Piece jointe ignoree (idx ${data.attachment.idx} absent ou non-propri\u00E9taire)`);
+          }
+        }
 
         try {
           await db.collection("meetings").doc(meetingId)

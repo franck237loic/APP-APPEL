@@ -4161,3 +4161,67 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
 .net-quality-badge[data-level="good"] i { background: #00c853; }
 .net-quality-badge[data-level="fair"] i:nth-child(-n+2) { background: #ffb300; }
 .net-quality-badge[data-level="poor"] i { background: #ef5350; }
+
+/* ============================================================
+   PARTAGE DE FICHIERS DANS LE CHAT DE REUNION
+   ============================================================ */
+
+/* Bouton trombone (a gauche du champ de saisie) */
+.view-container[class*="meeting-"] .chat-file-btn {
+  width: 40px;
+  height: 40px;
+  border: none;
+  background: transparent;
+  color: #8696a0;
+  font-size: 17px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.view-container[class*="meeting-"] .chat-file-btn:hover {
+  color: #00a884;
+}
+
+/* Bulle piece jointe (dans un message de chat) */
+.chat-attachment {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.chat-attachment > .fa-file {
+  font-size: 20px;
+  color: #00a884;
+  flex-shrink: 0;
+}
+.chat-attachment > .fa-download {
+  font-size: 13px;
+  color: #8696a0;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.chat-attachment .chat-attachment-info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.chat-attachment .chat-attachment-name {
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 200px;
+}
+.chat-attachment .chat-attachment-size {
+  color: #8696a0;
+  font-size: 11px;
+}
