@@ -4225,3 +4225,89 @@ body.meeting-ui-active .meeting-participants-panel .participant-action-btn {
   color: #8696a0;
   font-size: 11px;
 }
+
+/* ============================================================
+   PARTAGE DE FICHIERS - apercu avant envoi + progression
+   ============================================================ */
+
+/* Barre de progression d'envoi, affichee au-dessus de la zone de
+   saisie du chat (entre la liste des messages et l'input). */
+.view-container[class*="meeting-"] .chat-upload-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid rgba(134, 150, 160, 0.15);
+  background: rgba(0, 0, 0, 0.2);
+}
+.view-container[class*="meeting-"] .chat-upload-status > i {
+  color: #00a884;
+  font-size: 14px;
+  flex-shrink: 0;
+}
+.view-container[class*="meeting-"] .chat-upload-text {
+  color: #d1d7db;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+  max-width: 45%;
+}
+.view-container[class*="meeting-"] .chat-upload-bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(134, 150, 160, 0.3);
+  overflow: hidden;
+}
+.view-container[class*="meeting-"] .chat-upload-bar-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 2px;
+  background: #00a884;
+  transition: width 0.2s ease-out;
+}
+
+/* Modale d'apercu du fichier choisi (mt-modal fournit la coque). */
+.chat-file-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0 4px 0;
+}
+.chat-file-thumb {
+  max-width: 96px;
+  max-height: 96px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+.chat-file-icon {
+  font-size: 40px;
+  color: #00a884;
+  flex-shrink: 0;
+}
+.chat-file-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.chat-file-name {
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 200px;
+}
+.chat-file-sub {
+  color: #8696a0;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 200px;
+}

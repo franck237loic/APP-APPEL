@@ -2668,7 +2668,7 @@ Meetings.prototype._updateMeetingLockUI = function() {
 
 // ===== QUALITE RESEAU (mode mesh) =====
 // Sondage periodique des RTCPeerConnection via getStats() : perte de paquets
-// (delta entre 2 sondages), RTT (paire de candidats nomin00E9e) et jitter.
+// (delta entre 2 sondages), RTT (paire de candidats retenue) et jitter.
 // Chaque participant recoit un badge vert/orange/rouge sur sa tuile.
 // En mode SFU, LiveKit fournit deja ConnectionQualityChanged (MeetingSfu.js).
 
@@ -2677,7 +2677,7 @@ Meetings.NETWORK_POLL_INTERVAL_MS = 5000;
 
 /**
  * classifyNetworkQuality(rttMs, lossPct, jitterSec) - Convertit des mesures reseau en niveau affichable.
- * Seuils inspir00E9s des recommandations WebRTC : poor au-dela de 300 ms de RTT, 8% de perte ou 100 ms
+ * Seuils choisis d apres des recommandations WebRTC : poor au-dela de 300 ms de RTT, 8% de perte ou 100 ms
  * de jitter ; fair au-dela de 150 ms, 3% ou 50 ms ; sinon good. rttMs peut etre null (jamais mesure).
  * Retour : "good" | "fair" | "poor".
  */
@@ -2739,7 +2739,7 @@ Meetings.prototype._pollNetworkQuality = async function() {
       const quality = this._qualityFromStats(stats, userId);
       if (!quality) continue;
       this._applyNetworkQuality(userId, quality.level, quality.rttMs);
-      // Meilleur aller-retour observ00E9 = approximation de MA qualite reseau.
+      // Meilleur aller-retour observe = approximation de MA qualite reseau.
       if (quality.rttMs != null && (this._lastSelfRtt == null || quality.rttMs < this._lastSelfRtt)) {
         this._lastSelfRtt = quality.rttMs;
       }
@@ -5936,6 +5936,7 @@ Meetings.MeetingChat = class MeetingChat {
     this.currentRoomId = null;
     this.pendingSend = null;
     this.pendingSendTimeout = null;
+    this.uploading = false; // true pendant un televersement de fichier (anti double-envoi)
   }
 
   /**
@@ -5968,6 +5969,11 @@ Meetings.MeetingChat = class MeetingChat {
           <div class="loading-spinner"></div>
         </div>
 
+        <div class="chat-upload-status" id="chat-upload-status" style="display:none">
+          <i class="fa-solid fa-circle-notch fa-spin"></i>
+          <span class="chat-upload-text" id="chat-upload-text"></span>
+          <div class="chat-upload-bar"><div class="chat-upload-bar-fill" id="chat-upload-bar-fill"></div></div>
+        </div>
         <div class="chat-input-container">
           <input type="file" id="chat-file-input" style="display:none">
           <button type="button" class="chat-file-btn" onclick="window.meetingChat.pickFile()" title="Partager un fichier" aria-label="Partager un fichier">
@@ -6144,7 +6150,7 @@ Meetings.MeetingChat = class MeetingChat {
 
   /**
    * pickFile() - Ouvre le selecteur de fichiers du systeme puis lance le partage.
-   * Reinitialise l'input (sinon re-s00E9lectionner le meme fichier ne declenche
+   * Reinitialise l'input (sinon reselectionner le meme fichier ne declenche
    * pas "change") et branche onchange -> shareFile(File).
    */
   pickFile() {
@@ -6153,9 +6159,130 @@ Meetings.MeetingChat = class MeetingChat {
     input.value = "";
     input.onchange = () => {
       const file = input.files && input.files[0];
-      if (file) this.shareFile(file);
+      if (file) this.showFilePreview(file);
     };
     input.click();
+  }
+
+  /**
+   * showFilePreview(file) - Affiche un aper\u00E7u du fichier choisi AVANT l'envoi.
+   * Modale bloquante (mt-modal-backdrop, memes styles que confirmMeetingAction) :
+   * vignette de l'image si le fichier est une image (objectURL local, revoke a la
+   * fermeture), sinon icone generique ; nom, taille et type MIME affiches.
+   * "Annuler" / Echap / clic sur le fond = fermeture sans envoi ; "Envoyer" =
+   * shareFile(file). Aucun televersement tant que l'utilisateur n'a pas confirme.
+   */
+  showFilePreview(file) {
+    const isImage = /^image\//.test(file.type || "");
+    const objectUrl = isImage ? URL.createObjectURL(file) : null;
+    const overlay = document.createElement("div");
+    overlay.className = "mt-modal-backdrop";
+    overlay.innerHTML = `
+      <section class="mt-modal" role="dialog" aria-modal="true" aria-labelledby="chat-file-modal-title">
+        <h2 id="chat-file-modal-title">Envoyer un fichier</h2>
+        <div class="chat-file-preview">
+          ${objectUrl
+            ? '<img class="chat-file-thumb" alt="Aper\u00E7u">'
+            : '<i class="fa-solid fa-file chat-file-icon"></i>'}
+          <div class="chat-file-meta">
+            <span class="chat-file-name">${this.escapeHtml(file.name || "fichier")}</span>
+            <span class="chat-file-sub">${this.formatFileSize(file.size)}${file.type ? " \u2022 " + this.escapeHtml(file.type) : ""}</span>
+          </div>
+        </div>
+        <div class="mt-modal-actions">
+          <button type="button" class="btn btn-secondary" data-choice="cancel">Annuler</button>
+          <button type="button" class="btn btn-primary" data-choice="send">Envoyer</button>
+        </div>
+      </section>`;
+    const finish = (send) => {
+      document.removeEventListener("keydown", onKey);
+      // Liberer l'objectURL dans tous les cas (sinon fuite memoire de l'image).
+      if (objectUrl) { try { URL.revokeObjectURL(objectUrl); } catch (e) { /* ignore */ } }
+      overlay.remove();
+      if (send) this.shareFile(file);
+    };
+    const onKey = (event) => { if (event.key === "Escape") finish(false); };
+    overlay.querySelector('[data-choice="cancel"]').addEventListener("click", () => finish(false));
+    overlay.querySelector('[data-choice="send"]').addEventListener("click", () => finish(true));
+    overlay.addEventListener("click", (event) => { if (event.target === overlay) finish(false); });
+    document.addEventListener("keydown", onKey);
+    document.body.appendChild(overlay);
+    // Vignette posee apres insertion dans le DOM.
+    if (objectUrl) overlay.querySelector(".chat-file-thumb").src = objectUrl;
+    overlay.querySelector('[data-choice="send"]').focus();
+  }
+
+  /**
+   * showUploadStatus(fileName) - Affiche la barre de progression d'envoi DANS le panneau chat.
+   * Reinitialise la barre a 0% et rend visible #chat-upload-status (au-dessus de la
+   * zone de saisie) : le retour est visible meme si les toasts passent inapercus.
+   */
+  showUploadStatus(fileName) {
+    const status = document.getElementById("chat-upload-status");
+    const text = document.getElementById("chat-upload-text");
+    const fill = document.getElementById("chat-upload-bar-fill");
+    if (text) text.textContent = `Envoi de \u00AB ${fileName || "fichier"} \u00BB...`;
+    if (fill) fill.style.width = "0%";
+    if (status) status.style.display = "flex";
+  }
+
+  /**
+   * updateUploadProgress(ratio) - Met a jour la barre de progression (ratio 0..1).
+   */
+  updateUploadProgress(ratio) {
+    const fill = document.getElementById("chat-upload-bar-fill");
+    if (fill) fill.style.width = `${Math.min(100, Math.max(0, Math.round(ratio * 100)))}%`;
+  }
+
+  /**
+   * hideUploadStatus() - Masque la barre de progression apres un court delai
+   * (l'utilisateur doit voir le 100% avant la disparition).
+   */
+  hideUploadStatus() {
+    setTimeout(() => {
+      const status = document.getElementById("chat-upload-status");
+      if (status) status.style.display = "none";
+    }, 700);
+  }
+
+  /**
+   * readFileBytes(file) - Lit un File en ArrayBuffer avec repli FileReader.
+   * file.arrayBuffer() n'existe pas sur toutes les WebView Cordova (versions
+   * anterieures a Chrome 76) : meme strategie que selectWaitingMusic, on passe
+   * par FileReader dans ce cas au lieu de planter silencieusement.
+   */
+  readFileBytes(file) {
+    if (typeof file.arrayBuffer === "function") return file.arrayBuffer();
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error("lecture du fichier impossible"));
+      reader.readAsArrayBuffer(file);
+    });
+  }
+
+  /**
+   * uploadFileBytes(url, bytes) - POST binaire via XMLHttpRequest pour suivre la progression.
+   * fetch() ne donne aucun evenement de progression en upload ; XHR oui. Resout le
+   * JSON du serveur ({ ok, idx, size }), rejette avec le message d'erreur serveur sinon.
+   */
+  uploadFileBytes(url, bytes) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", url, true);
+      xhr.setRequestHeader("Content-Type", "application/octet-stream");
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable) this.updateUploadProgress(event.loaded / event.total);
+      };
+      xhr.onload = () => {
+        let payload = {};
+        try { payload = JSON.parse(xhr.responseText || "{}"); } catch (e) { /* reponse non JSON */ }
+        if (xhr.status >= 200 && xhr.status < 300) resolve(payload);
+        else reject(new Error(payload.error || `HTTP ${xhr.status}`));
+      };
+      xhr.onerror = () => reject(new Error("reseau indisponible"));
+      xhr.send(bytes);
+    });
   }
 
   /**
@@ -6170,6 +6297,10 @@ Meetings.MeetingChat = class MeetingChat {
    */
   async shareFile(file) {
     if (!file) return;
+    if (this.uploading) {
+      window.callManager?.showCallToast("Un envoi est d\u00E9j\u00E0 en cours");
+      return;
+    }
     const cm = window.callManager;
     if (!cm) return;
     if (file.size > Meetings.MeetingChat.MAX_FILE_BYTES) {
@@ -6183,24 +6314,26 @@ Meetings.MeetingChat = class MeetingChat {
       return;
     }
     const base = (CallManager.HTTP_SERVER_URL || "").replace(/\/$/, "");
-    cm.showCallToast(`Envoi de \u00AB ${file.name} \u00BB...`);
+    this.uploading = true; // verrou anti double-envoi (libere dans le finally)
+    // Retour visible DANS le panneau chat (barre de progression) a la place
+    // du toast ephemere, qui disparait avant la fin de l'envoi.
+    this.showUploadStatus(file.name);
     try {
-      const bytes = await file.arrayBuffer();
+      // readFileBytes : file.arrayBuffer() est absent sur les anciennes WebView
+      // Cordova -> repli FileReader (corrigeait un echec silencieux de l'envoi).
+      const bytes = await this.readFileBytes(file);
       const query = new URLSearchParams({
         userId: cm.myId || "",
         token: cm.authToken || "",
         name: file.name || "fichier",
         mime: file.type || "application/octet-stream",
       });
-      const response = await fetch(
+      // uploadFileBytes : XHR au lieu de fetch pour obtenir onprogress et
+      // alimenter la barre de progression affichee au-dessus de la zone de saisie.
+      const result = await this.uploadFileBytes(
         `${base}/api/meeting/${encodeURIComponent(meetingId)}/file-upload?${query.toString()}`,
-        { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: bytes },
+        bytes,
       );
-      if (!response.ok) {
-        const errText = await response.json().catch(() => ({}));
-        throw new Error(errText.error || `HTTP ${response.status}`);
-      }
-      const result = await response.json();
       // Annonce legere en WS (jamais le binaire). Le texte du message porte le
       // nom du fichier (la validation serveur exige un message non vide).
       const sent = cm.sendSignal({
@@ -6215,6 +6348,11 @@ Meetings.MeetingChat = class MeetingChat {
     } catch (error) {
       console.error("[MEETING CHAT] Partage de fichier impossible :", error);
       cm.showCallToast(error && error.message ? `Envoi impossible : ${error.message}` : "Envoi du fichier impossible");
+    } finally {
+      // Dans tous les cas (succes ou echec) : liberer le verrou anti double-envoi
+      // et masquer la barre de progression (avec un court delai pour la lisibilite).
+      this.uploading = false;
+      this.hideUploadStatus();
     }
   }
 
