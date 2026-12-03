@@ -2622,11 +2622,25 @@ function notifyWaitingMusicStopped(meetingId, waitingUsers = [], hostId = null) 
 // SFU LIVEKIT \u2014 r\u00E9unions au-del\u00E0 du mesh WebRTC (6 participants)
 // Le mesh reste utilis\u00E9 jusqu'\u00E0 6 participants. Au-del\u00E0 (ou si la
 // r\u00E9union est cr\u00E9\u00E9e pour plus de 6 invit\u00E9s), les flux passent par
-// un serveur SFU LiveKit Cloud. Sans configuration (variables
+// un serveur SFU LiveKit auto-heberge (serveur de l'entreprise).
+// Sans configuration (variables
 // LIVEKIT_URL / LIVEKIT_API_KEY / LIVEKIT_API_SECRET), tout reste
 // en mesh : AUCUN changement de comportement pour l'existant.
 // =========================================================
 const LIVEKIT_SFU_THRESHOLD = 6;
+
+// Configuration LiveKit de l'entreprise (visible ici pour faciliter
+// l'integration dans le reseau social Further Market).
+// Les variables d'environnement Render restent prioritaires si definies.
+// IMPORTANT : la cle secrete doit rester IDENTIQUE a celle du
+// livekit.yaml du serveur LiveKit (api_key / api_secret), sinon les
+// tokens seront refuses ("invalid token").
+const LIVEKIT_CONFIG = {
+  url: process.env.LIVEKIT_URL || "ws://165.24.23.186:7880",
+  apiKey: process.env.LIVEKIT_API_KEY || "devkey",
+  apiSecret: process.env.LIVEKIT_API_SECRET || "VotreCleSecreteTresLongueDe32CaracteresMinimum123",
+};
+
 let LiveKitAccessToken = null;
 try {
   LiveKitAccessToken = require("livekit-server-sdk").AccessToken;
@@ -2636,9 +2650,9 @@ try {
 function livekitConfigured() {
   return !!(
     LiveKitAccessToken
-    && process.env.LIVEKIT_URL
-    && process.env.LIVEKIT_API_KEY
-    && process.env.LIVEKIT_API_SECRET
+    && LIVEKIT_CONFIG.url
+    && LIVEKIT_CONFIG.apiKey
+    && LIVEKIT_CONFIG.apiSecret
   );
 }
 function buildLiveKitToken(meetingId, identity, displayName) {
@@ -2646,8 +2660,8 @@ function buildLiveKitToken(meetingId, identity, displayName) {
   try {
     // JWT HS256 sign\u00E9 avec crypto (synchrone). Le SDK v2 renvoie une Promise
     // depuis toJwt(), incompatible avec nos appels synchrones.
-    const apiKey = process.env.LIVEKIT_API_KEY;
-    const apiSecret = process.env.LIVEKIT_API_SECRET;
+    const apiKey = LIVEKIT_CONFIG.apiKey;
+    const apiSecret = LIVEKIT_CONFIG.apiSecret;
     const now = Math.floor(Date.now() / 1000);
     const header = { alg: "HS256", typ: "JWT" };
     const payload = {
@@ -2693,7 +2707,7 @@ function meetingSfuInfo(meetingInfo, meetingId, roomId, userId) {
   const token = buildLiveKitToken(meetingId, userId, getUserDisplayName(userId));
   if (!token) return null;
   return {
-    url: process.env.LIVEKIT_URL,
+    url: LIVEKIT_CONFIG.url,
     roomName: livekitMeetingRoomName(meetingId),
     token,
     threshold: LIVEKIT_SFU_THRESHOLD,
@@ -2726,7 +2740,7 @@ function broadcastSfuSwitch(meetingInfo, meetingId, roomId, excludeUserId = null
           code: meetingInfo?.code || null,
           createdBy: meetingInfo?.createdBy || null,
           sfu: {
-            url: process.env.LIVEKIT_URL,
+            url: LIVEKIT_CONFIG.url,
             roomName: livekitMeetingRoomName(meetingId),
             token,
             threshold: LIVEKIT_SFU_THRESHOLD,
@@ -3221,7 +3235,7 @@ app.get("/api/meeting/:meetingId/sfu-token", async (req, res) => {
     console.log(`[SFU] Token SFU d\u00E9livr\u00E9 \u00E0 ${userId} pour ${meetingId}`);
     res.json({
       ok: true,
-      url: process.env.LIVEKIT_URL,
+      url: LIVEKIT_CONFIG.url,
       roomName: livekitMeetingRoomName(meetingId),
       token: lkToken,
     });
