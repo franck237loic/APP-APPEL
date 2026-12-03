@@ -70,6 +70,15 @@ Meetings.MEETING_PHASES = {
   ENDED: "ended",         // termin\u00E9e / quitt\u00E9e (juste avant retour IDLE)
 };
 
+// ===== MODE TEST SFU (LiveKit uniquement) =====
+// true  : toutes les reunions passent par LiveKit ; si le SFU echoue,
+//         AUCUN repli vers le mesh : l'echec reste visible a l'ecran.
+// false : comportement normal (mesh jusqu'a 6 participants, SFU au-dela,
+//         avec repli mesh en cas d'echec SFU).
+// Apres le test : remettre false ici ET LIVEKIT_SFU_THRESHOLD = 6 dans
+// server/serveur.js.
+Meetings.MEETING_SFU_TEST_MODE = true;
+
 /**
  * _setMeetingPhase(phase) - Ecrit this.meetingState si phase est valide et differente de l'actuelle.
  * Valide phase contre les VALEURS de Meetings.MEETING_PHASES (minuscules) : valeur inconnue
@@ -462,6 +471,13 @@ Meetings.prototype.handleMeetingJoined = async function(data) {
     this.joinMeetingViaSfu(data);
     return;
   }
+  // MODE TEST SFU : sans donnees sfu (serveur non configure ou SDK absent),
+  // on refuse le mesh pour que le test LiveKit soit franc : echec visible.
+  if (Meetings.MEETING_SFU_TEST_MODE) {
+    console.error("\uD83D\uDEF0\uFE0F [MEETING] MODE TEST SFU : aucune donnee sfu dans meeting-joined \u2014 mesh desactive");
+    this.showCallToast("SFU indisponible (mode test LiveKit)");
+    return;
+  }
   this.meetingSfuInfo = null;
 
   // Encha\u00EEner sur l'appel de groupe existant
@@ -500,6 +516,11 @@ Meetings.prototype.joinMeetingViaSfu = function(data) {
     isVideo: this.groupIsVideo,
     onFailure: () => {
       console.warn("\uD83D\uDEF0\uFE0F [SFU] \u00C9chec \u2014 repli sur le mesh");
+      // MODE TEST SFU : pas de repli mesh, l'echec doit rester visible.
+      if (Meetings.MEETING_SFU_TEST_MODE) {
+        this.showCallToast("Connexion LiveKit impossible (mode test)");
+        return;
+      }
       this.showCallToast("Connexion SFU impossible \u2014 bascule en mode normal");
       // Repli mesh : envoyer le group-join si pas encore fait c\u00F4t\u00E9 mesh.
       if (data.roomId && this.groupRoomId === data.roomId && !this.groupJoinPending) {

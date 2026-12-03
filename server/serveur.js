@@ -2627,7 +2627,10 @@ function notifyWaitingMusicStopped(meetingId, waitingUsers = [], hostId = null) 
 // LIVEKIT_URL / LIVEKIT_API_KEY / LIVEKIT_API_SECRET), tout reste
 // en mesh : AUCUN changement de comportement pour l'existant.
 // =========================================================
-const LIVEKIT_SFU_THRESHOLD = 6;
+// Seuil SFU. 0 = MODE TEST : toutes les reunions passent par LiveKit.
+// Valeur de production : 6 (mesh jusqu'a 6 participants, SFU au-dela).
+// En phase de test, le client Meetings.js a aussi MEETING_SFU_TEST_MODE = true.
+const LIVEKIT_SFU_THRESHOLD = 0;
 
 // Configuration LiveKit de l'entreprise (visible ici pour faciliter
 // l'integration dans le reseau social Further Market).
