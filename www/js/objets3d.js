@@ -10,10 +10,10 @@
 //     WASM local, aucun envoi réseau) ;
 //   - chaque objet est un fichier .glb exporté de Blender, chargé depuis
 //     www/3d/objets/ avec three.js + GLTFLoader (fichiers LOCAUX) ;
-//   - la vidéo caméra + l'objet sont dessinés ensemble dans un canvas
-//     invisible, et c'est CE CANVAS qui devient la piste vidéo publiée à
+//   - la vidéo caméra est affichée en fond du rendu three.js (VideoTexture)
+//     et c'est LE CANVAS WEBGL qui devient la piste vidéo publiée à
 //     l'interlocuteur (replaceTrack côté CallManager) → tout le monde voit
-//     l'objet sans rien changer chez lui.
+//     l'objet sans rien changer chez lui, sans double recopie.
 //
 // SUIVI 3D DE LA TÊTE ET ANCRAGE PAR TYPE D'OBJET
 // ---------------------------------------------------
@@ -126,19 +126,22 @@
     nomObjet: null,
     sourceTrack: null,
     sourceVideo: null,
-    canvas: null,
-    ctx: null,
     pisteTraitee: null,
     rafId: 0,
+    chienDeGarde: 0,    // minuterie de secours si la vidéo stalle (rVFC)
+    sauterDetection: 0, // detectForVideo trop lent → détecter une image sur deux
     landmarker: null,
     lastVideoTime: -1,
     derniereFaceMs: 0,
-    filtres: null,      // filtres One-Euro { cx, cy, s, roll }
+    filtres: null,      // filtres One-Euro { px, py, pz, sx, sy, sz, yaw, pitch, roll }
     dernierT: 0,        // timestamp de la dernière cible (pour le dt du filtre)
     scene: null,
     renderer: null,
     camera: null,
     objet: null,
+    videoTexture: null, // texture vidéo du fond
+    plan: null,         // plan plein cadre qui affiche la vidéo
+    fondNoir: null,     // couleur de fond quand la caméra est coupée
     objetVisible: false,
     largeur: 0,
     hauteur: 0,
@@ -336,6 +339,38 @@
   }
 
   // ------------------------------------------------------------
+  // Préchargement (idle) : vision_bundle.mjs + wasm + modèle de visage +
+  // tous les .glb (~14 Mo au total), pour ne pas charger en plein appel au
+  // premier choix d'objet. Lancé à l'ouverture de la feuille "Objets 3D"
+  // et au démarrage d'un appel vidéo (Objets3D.precharger depuis CallManager).
+  // Le repli delegate GPU → CPU est conservé (voir chargerLandmarker).
+  // ------------------------------------------------------------
+  let prechargementLance = false;
+  function precharger() {
+    if (prechargementLance) return;
+    prechargementLance = true;
+    const lancer = () => {
+      chargerLandmarker().catch((e) => {
+        console.warn("[OBJETS3D] préchargement landmarker échoué", e);
+      });
+      chargerLib().then((lib) => {
+        const { THREE, GLTFLoader } = lib;
+        return Promise.all(Object.keys(CATALOGUE).map((nom) =>
+          chargerModele(THREE, GLTFLoader, nom).catch((e) => {
+            console.warn("[OBJETS3D] préchargement échoué : " + nom, e);
+          })));
+      }).catch((e) => {
+        console.warn("[OBJETS3D] préchargement librairies échoué", e);
+      });
+    };
+    if (typeof requestIdleCallback === "function") {
+      requestIdleCallback(lancer, { timeout: 3000 });
+    } else {
+      setTimeout(lancer, 1500);
+    }
+  }
+
+  // ------------------------------------------------------------
   // Préparation du pipeline : vidéo cachée, canvas, scène three.js
   // ------------------------------------------------------------
   async function demarrerPipeline(sourceTrack, nomObjet) {
@@ -364,11 +399,6 @@
       H = Math.round(H * k);
     }
 
-    const canvas = document.createElement("canvas");
-    canvas.width = W;
-    canvas.height = H;
-    const ctx = canvas.getContext("2d");
-
     // Scène 3D en CENTIMÈTRES, caméra perspective à l'origine regardant vers
     // -z (x droite, y haut) — le même repère que la matrice MediaPipe : la
     // tête est posée par la matrice, l'objet vient s'y accrocher.
@@ -384,7 +414,8 @@
     const renderer = new THREE.WebGLRenderer({
       alpha: true,
       antialias: true,
-      preserveDrawingBuffer: true, // pour dessiner le rendu dans le canvas 2D
+      // PAS de preserveDrawingBuffer : la piste publiée est le captureStream
+      // du canvas WebGL lui-même, plus aucune double recopie.
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     // Tone mapping filmique : adoucit les hautes lumières de l'environnement
@@ -410,7 +441,24 @@
     objet.visible = false;
     scene.add(objet);
 
-    const flux = canvas.captureStream(30);
+    // Vidéo en fond : texture vidéo sur un plan plein cadre (une seule
+    // scène, un seul canvas — le canvas 2D intermédiaire est supprimé).
+    const videoTexture = new THREE.VideoTexture(video);
+    videoTexture.colorSpace = THREE.SRGBColorSpace;
+    const distFond = 100; // distance du plan (cm), arbitraire < far
+    const hFond = 2 * distFond * Math.tan((REGLAGE.fov * Math.PI) / 360);
+    const plan = new THREE.Mesh(
+      new THREE.PlaneGeometry(hFond * (W / H), hFond),
+      // toneMapped: false → les couleurs de la vidéo restent fidèles
+      // (le tone mapping ACES ne s'applique qu'aux objets 3D).
+      new THREE.MeshBasicMaterial({ map: videoTexture, toneMapped: false }),
+    );
+    plan.position.set(0, 0, -distFond);
+    plan.renderOrder = -1;
+    scene.add(plan);
+
+    // La piste publiée EST le rendu WebGL (vidéo + objets en une passe).
+    const flux = renderer.domElement.captureStream(30);
     const pisteTraitee = flux.getVideoTracks()[0];
 
     Object.assign(etat, {
@@ -418,8 +466,6 @@
       nomObjet: nomObjet,
       sourceTrack: sourceTrack,
       sourceVideo: video,
-      canvas: canvas,
-      ctx: ctx,
       pisteTraitee: pisteTraitee,
       scene: scene,
       renderer: renderer,
@@ -427,12 +473,17 @@
       objet: objet,
       info: info,
       THREE: THREE,
+      videoTexture: videoTexture,
+      plan: plan,
+      fondNoir: new THREE.Color(0x000000),
       objetVisible: false,
       lastVideoTime: -1,
       derniereFaceMs: 0,
       filtres: null,
       dernierT: 0,
       lissage: null,
+      sauterDetection: 0,
+      chienDeGarde: 0,
       pointsDebug: [],
       debugGroupe: null,
       debugPoints: null,
@@ -755,10 +806,16 @@
 
   function boucle(landmarker) {
     if (!etat.actif) return;
-    etat.rafId = requestAnimationFrame(() => boucle(landmarker));
+    // Une seule boucle à la fois : on annule la planification précédente
+    // (rVFC ou chien de garde) avant de retravailler.
+    clearTimeout(etat.chienDeGarde);
+    const video0 = etat.sourceVideo;
+    if (video0 && video0.cancelVideoFrameCallback && etat.rafId) {
+      try { video0.cancelVideoFrameCallback(etat.rafId); } catch (e) { /* ignore */ }
+    }
+    cancelAnimationFrame(etat.rafId);
 
     const video = etat.sourceVideo;
-    const ctx = etat.ctx;
     const W = etat.largeur;
     const H = etat.hauteur;
 
@@ -769,43 +826,48 @@
       etat.sourceTrack.enabled = etat.pisteTraitee.enabled;
     }
 
-    // Caméra coupée ou flux perdu → image noire (comportement normal d'un
-    // track désactivé côté WebRTC, on garde une image propre quand même).
+    // Caméra coupée ou flux perdu → fond noir (comportement normal d'un
+    // track désactivé côté WebRTC) : on masque le plan vidéo.
     const camOk = etat.sourceTrack.enabled && video.readyState >= 2;
-    if (!camOk) {
-      ctx.fillStyle = "#000";
-      ctx.fillRect(0, 0, W, H);
-    } else {
-      ctx.drawImage(video, 0, 0, W, H);
-    }
+    etat.plan.visible = camOk;
+    etat.scene.background = camOk ? null : etat.fondNoir;
 
     // Détection : uniquement sur une NOUVELLE image vidéo.
     if (camOk && video.currentTime !== etat.lastVideoTime) {
       etat.lastVideoTime = video.currentTime;
-      try {
-        const res = landmarker.detectForVideo(video, performance.now());
-        if (res && res.faceLandmarks && res.faceLandmarks.length > 0) {
-          etat.derniereFaceMs = performance.now();
-          const lm = res.faceLandmarks[0];
-          const entree = CATALOGUE[etat.nomObjet] || CATALOGUE.bonnet;
-          const THREE = etat.THREE;
-          const f = H / 2 / Math.tan((REGLAGE.fov * Math.PI) / 360);
-          // Pose complète de la tête (position + rotation) ; repli 2D
-          // (roll seul) si la matrice est absente ou aberrante.
-          const tete = poseTete(THREE, res.facialTransformationMatrixes && res.facialTransformationMatrixes[0])
-            || poseTete2D(THREE, lm, W, H, f);
-          const cible = calculerCible3D(THREE, entree, etat.info, lm, W, H, tete, f);
-          if (cible) {
-            lisserCible(cible);
-            if (cible.debug) etat.pointsDebug = cible.debug;
-            if (!etat.objetVisible) {
-              etat.objet.visible = true;
-              etat.objetVisible = true;
+      // detectForVideo trop lent (> ~25 ms) → détecter une image sur deux,
+      // le filtre One-Euro prolonge la pose entre deux détections.
+      if (etat.sauterDetection > 0) {
+        etat.sauterDetection--;
+      } else {
+        const t0 = performance.now();
+        try {
+          const res = landmarker.detectForVideo(video, performance.now());
+          if (res && res.faceLandmarks && res.faceLandmarks.length > 0) {
+            etat.derniereFaceMs = performance.now();
+            const lm = res.faceLandmarks[0];
+            const entree = CATALOGUE[etat.nomObjet] || CATALOGUE.bonnet;
+            const THREE = etat.THREE;
+            const f = H / 2 / Math.tan((REGLAGE.fov * Math.PI) / 360);
+            // Pose complète de la tête (position + rotation) ; repli 2D
+            // (roll seul) si la matrice est absente ou aberrante.
+            const tete = poseTete(THREE, res.facialTransformationMatrixes && res.facialTransformationMatrixes[0])
+              || poseTete2D(THREE, lm, W, H, f);
+            const cible = calculerCible3D(THREE, entree, etat.info, lm, W, H, tete, f);
+            if (cible) {
+              lisserCible(cible);
+              if (cible.debug) etat.pointsDebug = cible.debug;
+              if (!etat.objetVisible) {
+                etat.objet.visible = true;
+                etat.objetVisible = true;
+              }
             }
           }
+        } catch (e) {
+          console.warn("[OBJETS3D] détection visage échouée", e);
         }
-      } catch (e) {
-        console.warn("[OBJETS3D] détection visage échouée", e);
+        // Détection trop lente → sauter la prochaine image.
+        if (performance.now() - t0 > 25) etat.sauterDetection = 1;
       }
     }
 
@@ -830,10 +892,22 @@
 
     dessinerDebug();
 
-    // Compose : rendu 3D transparent dessiné PAR-DESSUS la vidéo, dans le
-    // canvas qui alimente la piste publiée.
+    // Rendu unique : la vidéo (plan) + les objets, dans le canvas WebGL qui
+    // alimente directement la piste publiée (captureStream).
     etat.renderer.render(etat.scene, etat.camera);
-    ctx.drawImage(etat.renderer.domElement, 0, 0, W, H);
+
+    // Image suivante : requestVideoFrameCallback si disponible (une passe
+    // par image vidéo, pas de rendu inutile), sinon rAF. Un chien de garde
+    // relance la boucle si la vidéo stalle (caméra coupée) pour que la
+    // synchronisation du bouton Caméra continue de fonctionner.
+    if (video.requestVideoFrameCallback) {
+      etat.rafId = video.requestVideoFrameCallback(() => boucle(landmarker));
+      etat.chienDeGarde = setTimeout(() => {
+        if (etat.actif) boucle(landmarker);
+      }, 250);
+    } else {
+      etat.rafId = requestAnimationFrame(() => boucle(landmarker));
+    }
   }
 
   // ------------------------------------------------------------
@@ -864,13 +938,38 @@
 
   function arreterPipeline() {
     etat.actif = false;
-    if (etat.rafId) cancelAnimationFrame(etat.rafId);
+    clearTimeout(etat.chienDeGarde);
+    etat.chienDeGarde = 0;
+    const video = etat.sourceVideo;
+    if (etat.rafId && video && video.cancelVideoFrameCallback) {
+      try { video.cancelVideoFrameCallback(etat.rafId); } catch (e) { /* ignore */ }
+    }
+    cancelAnimationFrame(etat.rafId);
     etat.rafId = 0;
     if (etat.pisteTraitee) {
       try { etat.pisteTraitee.stop(); } catch (e) { /* ignore */ }
     }
+    // Nettoyage complet du GPU : texture vidéo, plan, environnement PMREM,
+    // contexte WebGL. Les modèles du cache (géométries/matériaux) restent en
+    // mémoire VOLONTAIREMENT : ils sont réutilisés entre les appels (cache
+    // borné au nombre d'objets du catalogue).
+    if (etat.videoTexture) {
+      try { etat.videoTexture.dispose(); } catch (e) { /* ignore */ }
+    }
+    if (etat.plan) {
+      try { etat.plan.geometry.dispose(); } catch (e) { /* ignore */ }
+      try { etat.plan.material.dispose(); } catch (e) { /* ignore */ }
+    }
+    if (etat.scene) {
+      if (etat.scene.environment) {
+        try { etat.scene.environment.dispose(); } catch (e) { /* ignore */ }
+        etat.scene.environment = null;
+      }
+      etat.scene.background = null;
+    }
     if (etat.renderer) {
       try { etat.renderer.dispose(); } catch (e) { /* ignore */ }
+      try { etat.renderer.forceContextLoss(); } catch (e) { /* ignore */ }
     }
     if (etat.sourceVideo) {
       try { etat.sourceVideo.pause(); } catch (e) { /* ignore */ }
@@ -878,9 +977,10 @@
     }
     etat.sourceTrack = null;
     etat.sourceVideo = null;
-    etat.canvas = null;
-    etat.ctx = null;
     etat.pisteTraitee = null;
+    etat.videoTexture = null;
+    etat.plan = null;
+    etat.fondNoir = null;
     etat.scene = null;
     etat.renderer = null;
     etat.camera = null;
@@ -926,6 +1026,7 @@
   }
 
   function afficherSelection(nomActif, onChoix) {
+    precharger(); // profite de l'ouverture de la feuille pour précharger
     injecterStyle();
     const existante = document.getElementById("objets3d-sheet-overlay");
     if (existante) existante.remove();
@@ -968,5 +1069,6 @@
     pisteSource,
     afficherSelection,
     debug,
+    precharger,
   };
 })();

@@ -4263,6 +4263,11 @@ button, [role="button"] { cursor: pointer; }
 
       if (this.isVideoCall) {
         this.applyVideoLayout(this.videosSwapped);
+        // Précharger MediaPipe + les .glb pendant l'appel (idle), pour ne
+        // pas télécharger ~14 Mo au premier choix d'un objet 3D.
+        if (window.Objets3D && typeof window.Objets3D.precharger === "function") {
+          window.Objets3D.precharger();
+        }
       }
 
       // iOS: Activer haut-parleur par d\u00E9faut
