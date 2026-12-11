@@ -316,7 +316,7 @@
   // Prépare un modèle chargé : corrige les matériaux. Le modèle garde son
   // échelle d'origine (l'échelle d'affichage vient du nœud de référence,
   // voir calculerCible3D).
-  function preparerModele(brut) {
+  function preparerModele(THREE, brut) {
     corrigerMateriaux(brut);
     const g = new THREE.Group();
     g.add(brut);
@@ -332,7 +332,7 @@
       loader.load(chemin, resolve, undefined, (e) => reject(new Error("Chargement impossible : " + entree.fichier)));
     });
     const brut = filtrerNoeuds(gltf.scene, entree.garder);
-    const modele = preparerModele(brut);
+    const modele = preparerModele(THREE, brut);
     const valeur = { modele, info: mesurerRef(THREE, brut, entree) };
     cacheModeles.set(nom, valeur);
     return valeur;
@@ -429,7 +429,7 @@
     // lumineux"...) : sans ça, metalness 1.0 sort noir. Fichier local
     // vendor/utils/RoomEnvironment.js (pas de CDN).
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const salle = new RoomEnvironment(renderer);
+    const salle = new RoomEnvironment();
     scene.environment = pmrem.fromScene(salle, 0.04).texture;
     salle.dispose();
     pmrem.dispose();

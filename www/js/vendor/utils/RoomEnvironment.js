@@ -12,7 +12,7 @@ import {
 } from "three";
 
 class RoomEnvironment extends Scene {
-  constructor(renderer = null) {
+  constructor() {
     super();
 
     // La "pièce" : une boîte inversée + quelques blocs diffuseurs.
@@ -22,9 +22,9 @@ class RoomEnvironment extends Scene {
     const roomMaterial = new MeshLambertMaterial({ side: BackSide });
     const boxMaterial = new MeshLambertMaterial();
 
-    // Depuis r155 les lumières sont en unités physiques (useLegacyLights false).
-    let intensity = 5;
-    if (renderer !== null && renderer.useLegacyLights === false) intensity = 900;
+    // Lumières en unités physiques (useLegacyLights est false par défaut
+    // depuis r155 ; on n'y touche plus : la propriété est dépréciée).
+    const intensity = 900;
 
     const mainLight = new PointLight(0xffffff, intensity, 28, 2);
     mainLight.position.set(0.418, 16.199, 0.3);
