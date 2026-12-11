@@ -22,6 +22,17 @@ class CallManager {
     // relais TURN seulement en dernier recours.
     bundlePolicy: "max-bundle"
   };
+
+  // Contraintes vidéo pour les appels 1-1 (PAS les réunions) : demander du
+  // 720p/30 "ideal" (le navigateur s'adapte si la caméra ou le réseau
+  // ne suivent pas). Le pipeline 3D (objets3d.js) a besoin de ces pixels.
+  static VIDEO_CONSTRAINTS_1_1 = {
+    facingMode: "user",
+    width: { ideal: 1280 },
+    height: { ideal: 720 },
+    frameRate: { ideal: 30 },
+  };
+
   
 // ajouter ic\u00F4nes et labels pour les routes audio (\u00E9couteur, haut-parleur, bluetooth)
  static ROUTE_LABELS = {
@@ -1742,6 +1753,12 @@ button, [role="button"] { cursor: pointer; }
           <span id="screen-share-label">\u00C9cran</span>
         </div>
         <div class="video-control-wrapper">
+          <button class="video-control-btn" type="button" id="btn-objets-3d" onclick="ouvrirObjets3D()" aria-label="Objets 3D">
+            <i class="fa-solid fa-hat-wizard" id="objets-3d-icon"></i>
+          </button>
+          <span>Objets</span>
+        </div>
+        <div class="video-control-wrapper">
           <button class="video-control-btn video-hangup" type="button" onclick="hangUp(true)">
             <i class="fa-solid fa-phone-slash"></i>
           </button>
@@ -1887,6 +1904,7 @@ button, [role="button"] { cursor: pointer; }
     this.push = null;
     this.peerConnection = null;
     this.localStream = null;
+    this.objet3DActif = null; // objet 3D choisi dans l'appel (clé du catalogue objets3d.js)
     this.pendingCandidates = [];
     this.pendingOffer = null;
     this.currentCallId = null;
@@ -3700,7 +3718,7 @@ button, [role="button"] { cursor: pointer; }
 
     try {
       const videoStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user" },
+        video: CallManager.VIDEO_CONSTRAINTS_1_1,
       });
       const videoTrack = videoStream.getVideoTracks()[0];
       if (!videoTrack) return;
@@ -3753,7 +3771,7 @@ button, [role="button"] { cursor: pointer; }
   performVideoUpgrade = async () => {
     try {
       const videoStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user" },
+        video: CallManager.VIDEO_CONSTRAINTS_1_1,
       });
       const videoTrack = videoStream.getVideoTracks()[0];
       if (!videoTrack) return;
@@ -4239,7 +4257,7 @@ button, [role="button"] { cursor: pointer; }
             noiseSuppression: true,
             autoGainControl: true,
           },
-          video: this.isVideoCall ? { facingMode: "user" } : false,
+          video: this.isVideoCall ? CallManager.VIDEO_CONSTRAINTS_1_1 : false,
         });
       }
 
@@ -4792,6 +4810,11 @@ showLocalStorageOnScreen = () => {
 
   cleanCallState = () => {
     this.clearNativeCallNotification();
+
+    // Libérer le pipeline objets 3D s'il tourne (sinon sa boucle d'animation
+    // et sa piste canvas resteraient actives en arrière-plan).
+    if (window.Objets3D && window.Objets3D.estActif()) window.Objets3D.desactiver();
+    this.objet3DActif = null;
 
     if (this.localStream) {
       this.localStream.getTracks().forEach((track) => track.stop());
@@ -5456,7 +5479,7 @@ showLocalStorageOnScreen = () => {
 
     try {
       const videoStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user" },
+        video: CallManager.VIDEO_CONSTRAINTS_1_1,
       });
       const videoTrack = videoStream.getVideoTracks()[0];
       if (!videoTrack) return;
@@ -5515,6 +5538,15 @@ showLocalStorageOnScreen = () => {
     if (this.isSwitchingCamera || !this.localStream) return;
     const oldTrack = this.localStream.getVideoTracks()[0];
     if (!oldTrack) return;
+
+    // Objet 3D actif : on le retire AVANT la bascule (il a remplacé la piste
+    // caméra dans localStream, donc "oldTrack" serait la piste canvas) puis
+    // on le réapplique sur la nouvelle caméra à la fin.
+    const objetARetablir = this.objet3DActif;
+    if (objetARetablir) {
+      try { await this.appliquerObjet3D(null); }
+      catch (e) { console.warn("[OBJETS3D] retrait avant bascule caméra", e); }
+    }
 
     const button = document.getElementById("btn-switch-camera");
     this.isSwitchingCamera = true;
@@ -5577,6 +5609,104 @@ showLocalStorageOnScreen = () => {
 
     this.isSwitchingCamera = false;
     if (button) button.disabled = false;
+
+    // Réapplique l'objet 3D choisi sur la nouvelle caméra (source changée).
+    if (objetARetablir) {
+      try { await this.appliquerObjet3D(objetARetablir); }
+      catch (e) { console.warn("[OBJETS3D] réapplication après bascule caméra", e); }
+    }
+  };
+
+  // ============================================================
+  // OBJETS 3D (accessoires .glb sur la tête) — voir js/objets3d.js
+  // ============================================================
+  // Principe : quand un objet est choisi, la piste caméra PUBLIÉE est
+  // remplacée à chaud (replaceTrack, comme switchCamera) par une piste
+  // "canvas" qui contient la vidéo + l'objet 3D collé au bon endroit. La
+  // piste caméra d'origine n'est PAS arrêtée : elle devient la source du
+  // pipeline et est remise dans localStream à la désactivation.
+  // Le bouton Caméra existant continue de fonctionner : il coupe la piste
+  // publiée (celle du canvas) et objets3d.js répercute sur la vraie caméra
+  // (extinction de la LED incluse). L'aperçu local suit automatiquement :
+  // applyVideoLayout attache la piste de localStream, qui EST la piste traitée.
+
+  ouvrirObjets3D = () => {
+    if (!window.Objets3D) {
+      this.showCallToast("Objets 3D indisponibles");
+      return;
+    }
+    window.Objets3D.afficherSelection(this.objet3DActif || null, (choix) => {
+      this.appliquerObjet3D(choix).catch((e) => console.error("[OBJETS3D]", e));
+    });
+  };
+
+  appliquerObjet3D = async (nomObjet) => {
+    if (!window.Objets3D || !this.localStream) return;
+    const videoSender = this.peerConnection
+      ? this.peerConnection.getSenders().find((s) => s.track && s.track.kind === "video")
+      : null;
+
+    // --- Désactivation ("Aucun objet") : restituer la caméra brute ---
+    if (!nomObjet) {
+      if (!window.Objets3D.estActif()) {
+        this.objet3DActif = null;
+        return;
+      }
+      const camTrack = window.Objets3D.pisteSource();
+      const ancienne = this.localStream.getVideoTracks()[0] || null;
+      if (videoSender && camTrack) {
+        try { await videoSender.replaceTrack(camTrack); }
+        catch (e) { console.warn("[OBJETS3D] restauration caméra impossible", e); }
+      }
+      if (ancienne) this.localStream.removeTrack(ancienne);
+      window.Objets3D.desactiver(); // stoppe la piste canvas (plus utilisée)
+      if (camTrack) this.localStream.addTrack(camTrack);
+      this.objet3DActif = null;
+      this.applyVideoLayout(this.videosSwapped);
+      this.showCallToast("Objet retir\u00e9");
+      return;
+    }
+
+    // --- Activation / changement d'objet ---
+    if (!this.isVideoCall) {
+      this.showCallToast("Disponible en appel vid\u00e9o");
+      return;
+    }
+    if (this.isScreenSharing) {
+      this.showCallToast("D\u00e9sactivez le partage d'\u00e9cran d'abord");
+      return;
+    }
+    if (this.isCameraOff) {
+      this.showCallToast("Activez la cam\u00e9ra d'abord");
+      return;
+    }
+    let camTrack = this.localStream.getVideoTracks()[0] || null;
+    // Objet déjà actif : la piste vidéo de localStream est l'ancienne piste
+    // canvas → la vraie caméra est dans le pipeline de objets3d.js.
+    if (window.Objets3D.estActif()) camTrack = window.Objets3D.pisteSource() || camTrack;
+    if (!camTrack) {
+      this.showCallToast("Cam\u00e9ra indisponible");
+      return;
+    }
+    this.showCallToast("Pr\u00e9paration de l'objet\u2026");
+    let piste;
+    try {
+      piste = await window.Objets3D.appliquer(camTrack, nomObjet);
+    } catch (e) {
+      console.error("[OBJETS3D] \u00e9chec de l'activation", e);
+      this.showCallToast("Impossible de charger l'objet 3D");
+      return;
+    }
+    const ancienne = this.localStream.getVideoTracks()[0];
+    if (videoSender && videoSender.track !== piste) {
+      try { await videoSender.replaceTrack(piste); }
+      catch (e) { console.warn("[OBJETS3D] replaceTrack impossible", e); }
+    }
+    if (ancienne && ancienne !== piste) this.localStream.removeTrack(ancienne);
+    if (!this.localStream.getVideoTracks().includes(piste)) this.localStream.addTrack(piste);
+    this.objet3DActif = nomObjet;
+    this.applyVideoLayout(this.videosSwapped);
+    this.showCallToast("Objet activ\u00e9");
   };
 
   updateCameraIcon = () => {
@@ -5791,7 +5921,7 @@ showLocalStorageOnScreen = () => {
       console.log("[SCREEN] Upgrade audio vers vid\u00E9o pour partage d'\u00E9cran");
       this.showCallToast("Activation de la cam\u00E9ra...");
       const videoStream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user" },
+        video: CallManager.VIDEO_CONSTRAINTS_1_1,
       });
       const videoTrack = videoStream.getVideoTracks()[0];
       if (!videoTrack) {
@@ -6477,7 +6607,7 @@ showLocalStorageOnScreen = () => {
     try {
       this.localStream = await navigator.mediaDevices.getUserMedia({
         audio: true,
-        video: withVideo ? { facingMode: "user" } : false,
+        video: withVideo ? CallManager.VIDEO_CONSTRAINTS_1_1 : false,
       });
 
       // Preview local avant appel : layout non swapp\u00E9
@@ -9590,6 +9720,7 @@ window.toggleMicrophone = callManager.toggleMicrophone;
 window.makeVideoCall = callManager.makeVideoCall;
 window.sendVideoLike = callManager.sendVideoLike;
 window.sendGroupLike = callManager.sendGroupLike;
+window.ouvrirObjets3D = callManager.ouvrirObjets3D;
 
 // ===== APPEL DE GROUPE : fonctions appel\u00E9es par les onclick du HTML =====
 window.startGroupCall = callManager.startGroupCall;
