@@ -20,6 +20,8 @@
     "ws": "^8.14.2"
   },
   "devDependencies": {
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
     "@havesource/cordova-plugin-push": "^7.0.0",
     "cordova-android": "^15.1.0",
     "cordova-browser": "^7.0.0",
