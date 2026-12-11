@@ -354,7 +354,7 @@
         console.warn("[OBJETS3D] préchargement landmarker échoué", e);
       });
       chargerLib().then((lib) => {
-        const { THREE, GLTFLoader } = lib;
+        const { THREE, GLTFLoader, RoomEnvironment } = lib;
         return Promise.all(Object.keys(CATALOGUE).map((nom) =>
           chargerModele(THREE, GLTFLoader, nom).catch((e) => {
             console.warn("[OBJETS3D] préchargement échoué : " + nom, e);
@@ -375,7 +375,7 @@
   // ------------------------------------------------------------
   async function demarrerPipeline(sourceTrack, nomObjet) {
     const [lib, landmarker] = await Promise.all([chargerLib(), chargerLandmarker()]);
-    const { THREE, GLTFLoader } = lib;
+    const { THREE, GLTFLoader, RoomEnvironment } = lib;
 
     const video = document.createElement("video");
     video.muted = true;
