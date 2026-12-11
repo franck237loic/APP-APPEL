@@ -15,12 +15,17 @@
 //     l'interlocuteur (replaceTrack côté CallManager) → tout le monde voit
 //     l'objet sans rien changer chez lui.
 //
-// ANCRAGE PAR TYPE D'OBJET ("respecter chaque objet")
+// SUIVI 3D DE LA TÊTE ET ANCRAGE PAR TYPE D'OBJET
 // ---------------------------------------------------
+// La pose complète de la tête (position + rotation) vient de la matrice de
+// transformation MediaPipe (outputFacialTransformationMatrixes) : l'objet
+// suit le yaw et le pitch, pas seulement le roll. En repli (matrice absente
+// ou aberrante), le mode 2D historique (roll seul) est conservé.
 // Chaque entrée du CATALOGUE a un `type` qui définit OÙ et À QUELLE TAILLE
-// l'objet se place :   chapeau → sommet du crâne ;  yeux → lunettes ;
-// nez → moustache ;  menton → barbe.  Les constantes de placement sont
-// dans REGLAGE_TYPES (à ajuster après un premier test sur téléphone).
+// l'objet se place (chapeau → sommet du crâne, yeux → lunettes, nez →
+// moustache, menton → barbe) et un `refNoeud` : le nœud du .glb qui épouse
+// la tête donne l'échelle (son diamètre = dimension de référence du visage
+// × facteur). Les facteurs/dy se règlent à l'œil avec Objets3D.debug(true).
 // Certains .glb contiennent plusieurs objets mélangés : `garder` filtre
 // les noms de nœuds à conserver (ex: beret.glb ne garde que "Beret*").
 //
@@ -59,6 +64,10 @@
     dCutoff: 1.0,
     inclinaison: -0.1,
     delaiPerteMs: 800,
+    // Suivi 3D de la tête (matrice de transformation MediaPipe) :
+    fov: 60,              // FOV vertical de la caméra de rendu (degrés)
+    profondeurDefaut: 50, // distance tête↔caméra (cm) en repli 2D (sans matrice)
+    debug: false,         // Objets3D.debug(true) : landmarks + ancres + boîtes
   };
 
   // Filtre One-Euro (Casiez et al. 2012) appliqué à une valeur scalaire.
@@ -95,23 +104,18 @@
     }
   }
 
-  // Placement adaptatif par type d'objet. Toutes les tailles sont relatives
-  // à la tête DÉTECTÉE à chaque image, donc ça s'adapte à la distance à la
-  // caméra et à la morphologie :
-  //   teteLargeur = largeurDuMaillage × 1.18 (le maillage s'arrête aux tempes,
-  //                 le crâne réel — cheveux, oreilles — est plus large)
-  //   sommet      = hautDuFront - 0.38 × hauteurDuVisage (estimation du crâne)
-  // ancre : point de référence ; dy : décalage (fraction de hauteur du visage,
-  // POSITIF = vers le bas) ; mode : "base" = bas du modèle posé sur l'ancre,
-  // "centre" = milieu vertical du modèle sur l'ancre.
-  // largeur : chapeau/nez/menton en unités de teteLargeur, yeux en unités
-  // d'écart entre les coins des yeux.
-  // NB : chaque entrée du CATALOGUE peut écraser largeur/dy/modeAncre.
-  const REGLAGE_TYPES = {
-    chapeau: { ancre: "sommet", largeur: 1.1, dy: 0.15, mode: "base" },
-    yeux: { ancre: "yeux", largeur: 1.4, dy: 0, mode: "centre" },
-    nez: { ancre: "nez", largeur: 0.75, dy: 0.02, mode: "base" },
-    menton: { ancre: "menton", largeur: 1.0, dy: 0.1, mode: "base" },
+  // Défauts de placement par type (chaque entrée du CATALOGUE peut écraser
+  // facteur / dy) :
+  //   facteur : règle l'échelle (diamètre du nœud de référence × facteur =
+  //             dimension du visage de référence, voir chaque type).
+  //   dy      : décalage vertical de l'ancre, en fraction de hauteur du
+  //             visage, POSITIF = vers le bas.
+  const DEFAUTS_TYPES = {
+    chapeau: { facteur: 1.0, dy: 0.05 },
+    casque: { facteur: 1.0, dy: 0 },
+    yeux: { facteur: 1.0, dy: 0 },
+    nez: { facteur: 1.3, dy: 0 },
+    menton: { facteur: 1.0, dy: 0 },
   };
 
   // ------------------------------------------------------------
@@ -143,23 +147,31 @@
   // ------------------------------------------------------------
   // CATALOGUE DES OBJETS (un .glb = une entrée)
   // ------------------------------------------------------------
-  // fichier : dans www/3d/objets/
-  // type    : chapeau | yeux | nez | menton (voir REGLAGE_TYPES)
-  // garder  : préfixes de noms de nœuds à CONSERVER (certains .glb contiennent
-  //           plusieurs objets mélangés) ; null = tout garder.
+  // fichier  : dans www/3d/objets/
+  // type     : chapeau | casque | yeux | nez | menton (voir DEFAUTS_TYPES)
+  // garder   : préfixes de noms de nœuds à CONSERVER (certains .glb contiennent
+  //            plusieurs objets mélangés) ; null = tout garder.
+  // refNoeud : préfixe du nœud qui ÉPOUSE LA TÊTE ; sa taille donne l'échelle
+  //            (le diamètre de ce nœud = dimension de référence du visage ×
+  //            facteur). null = le modèle entier.
+  // modeRef  : "z" (diamètre du nœud, nœuds symétriques), "x" (largeur),
+  //            "ecart" (distance entre les centres des 2 nœuds trouvés :
+  //            verres des lunettes, coques du casque), "barbe" (ancrage
+  //            spécifique, échelle non uniforme).
+  // facteur/dy : surcharge des défauts du type (réglage à l'œil, cf. debug).
   const CATALOGUE = {
-    bonnet: { fichier: "bonnet.glb", label: "Bonnet de No\u00ebl", icone: "fa-solid fa-snowflake", type: "chapeau", garder: null },
-    beret: { fichier: "beret.glb", label: "B\u00e9ret", icone: "fa-solid fa-graduation-cap", type: "chapeau", garder: ["Beret"] },
-    casquette: { fichier: "casquette.glb", label: "Casquette", icone: "fa-solid fa-baseball", type: "chapeau", garder: ["Bouton", "Calotte", "Visiere"] },
-    casque: { fichier: "casque.glb", label: "Casque audio", icone: "fa-solid fa-headphones", type: "yeux", garder: ["Casque"], modeAncre: "base", largeur: 1.05, dy: 0 },
-    cowboy: { fichier: "cowboy.glb", label: "Chapeau de cowboy", icone: "fa-solid fa-hat-cowboy", type: "chapeau", garder: ["ChapeauCowboy", "RubanChapeau"] },
-    chapeauMelon: { fichier: "chapeauMelon.glb", label: "Chapeau melon", icone: "fa-solid fa-user-tie", type: "chapeau", garder: ["Chapeau_Melon"] },
-    chapeauMagicien: { fichier: "chapeauMagicien.glb", label: "Chapeau de magicien", icone: "fa-solid fa-hat-wizard", type: "chapeau", garder: ["ChapeauMagicien", "RubanChapeau"] },
-    chapeauTerrain: { fichier: "chapeau terrain.glb", label: "Chapeau terrain", icone: "fa-solid fa-umbrella-beach", type: "chapeau", garder: ["ChapeauTerrain", "RubanChapeau"] },
-    lunettes: { fichier: "lunettes.glb", label: "Lunettes", icone: "fa-solid fa-glasses", type: "yeux", garder: null, largeur: 1.4 },
-    moustache: { fichier: "moustache.glb", label: "Moustache", icone: "fa-solid fa-smile", type: "nez", garder: null },
-    barbe: { fichier: "barbe.glb", label: "Barbe", icone: "fa-solid fa-user", type: "menton", garder: null },
-    vase: { fichier: "Vast.glb", label: "Vase", icone: "fa-solid fa-jar", type: "chapeau", garder: null },
+    bonnet: { fichier: "bonnet.glb", label: "Bonnet de No\u00ebl", icone: "fa-solid fa-snowflake", type: "chapeau", garder: null, refNoeud: "CorpsBonnet", modeRef: "z", dy: 0.10 },
+    beret: { fichier: "beret.glb", label: "B\u00e9ret", icone: "fa-solid fa-graduation-cap", type: "chapeau", garder: ["Beret"], refNoeud: "Beret_Bandeau", modeRef: "z", facteur: 1.3, dy: 0.05 },
+    casquette: { fichier: "casquette.glb", label: "Casquette", icone: "fa-solid fa-baseball", type: "chapeau", garder: ["Bouton", "Calotte", "Visiere"], refNoeud: "Calotte", modeRef: "z", dy: 0.05 },
+    casque: { fichier: "casque.glb", label: "Casque audio", icone: "fa-solid fa-headphones", type: "casque", garder: ["Casque"], refNoeud: "Casque_Audio_Coque", modeRef: "ecart", facteur: 1.0 },
+    cowboy: { fichier: "cowboy.glb", label: "Chapeau de cowboy", icone: "fa-solid fa-hat-cowboy", type: "chapeau", garder: ["ChapeauCowboy", "RubanChapeau"], refNoeud: "RubanChapeau", modeRef: "z", dy: 0.05 },
+    chapeauMelon: { fichier: "chapeauMelon.glb", label: "Chapeau melon", icone: "fa-solid fa-user-tie", type: "chapeau", garder: ["Chapeau_Melon"], refNoeud: "Chapeau_Melon_Ruban", modeRef: "z", dy: 0.05 },
+    chapeauMagicien: { fichier: "chapeauMagicien.glb", label: "Chapeau de magicien", icone: "fa-solid fa-hat-wizard", type: "chapeau", garder: ["ChapeauMagicien", "RubanChapeau"], refNoeud: "RubanChapeau", modeRef: "z", dy: 0.05 },
+    chapeauTerrain: { fichier: "chapeau terrain.glb", label: "Chapeau terrain", icone: "fa-solid fa-umbrella-beach", type: "chapeau", garder: ["ChapeauTerrain", "RubanChapeau"], refNoeud: "RubanChapeau", modeRef: "z", dy: 0.05 },
+    lunettes: { fichier: "lunettes.glb", label: "Lunettes", icone: "fa-solid fa-glasses", type: "yeux", garder: null, refNoeud: "Lunettes_Verre", modeRef: "ecart", facteur: 1.0 },
+    moustache: { fichier: "moustache.glb", label: "Moustache", icone: "fa-solid fa-smile", type: "nez", garder: null, refNoeud: null, modeRef: "x", facteur: 1.3 },
+    barbe: { fichier: "barbe.glb", label: "Barbe", icone: "fa-solid fa-user", type: "menton", garder: null, refNoeud: null, modeRef: "barbe" },
+    vase: { fichier: "Vast.glb", label: "Vase", icone: "fa-solid fa-jar", type: "chapeau", garder: null, refNoeud: null, modeRef: "x", dy: 0.05 },
   };
 
   // ------------------------------------------------------------
@@ -193,6 +205,9 @@
       baseOptions: { modelAssetPath: "3d/models/face_landmarker.task", delegate: "GPU" },
       runningMode: "VIDEO",
       numFaces: 1,
+      // Pose complète de la tête (position + rotation) : indispensable pour
+      // suivre le yaw et le pitch, pas seulement le roll.
+      outputFacialTransformationMatrixes: true,
     };
     try {
       etat.landmarker = await vision.FaceLandmarker.createFromOptions(fileset, options);
@@ -228,6 +243,54 @@
     return racine;
   }
 
+  // Mesure le nœud de référence du modèle, en UNITÉS MODÈLE (le modèle n'est
+  // plus normalisé : c'est ce nœud qui donne l'échelle au placement).
+  //   modeRef "z"/"x"   : boîte du nœud (union si plusieurs) → tailleRef,
+  //                       centreRef, basRef.
+  //   modeRef "ecart"   : distance entre les CENTRES des deux nœuds trouvés
+  //                       (verres des lunettes, coques du casque) → ecart,
+  //                       centreRef (milieu des deux centres).
+  //   modeRef "barbe"   : boîte du modèle complet (ancrage spécifique).
+  function mesurerRef(THREE, racine, entree) {
+    const tout = new THREE.Box3().setFromObject(racine);
+    const info = {
+      mode: entree.modeRef || "z",
+      boites: [],
+      ecart: 0,
+      centreRef: tout.getCenter(new THREE.Vector3()),
+      tailleRef: tout.getSize(new THREE.Vector3()),
+      basRef: tout.min.y,
+    };
+    if (entree.refNoeud) {
+      racine.traverse((o) => {
+        if ((o.name || "").startsWith(entree.refNoeud)) {
+          info.boites.push(new THREE.Box3().setFromObject(o));
+        }
+      });
+    }
+    if (info.mode === "ecart") {
+      if (info.boites.length >= 2) {
+        const c1 = info.boites[0].getCenter(new THREE.Vector3());
+        const c2 = info.boites[1].getCenter(new THREE.Vector3());
+        info.ecart = c1.distanceTo(c2);
+        info.centreRef = c1.add(c2).multiplyScalar(0.5);
+      } else {
+        // Nœuds introuvables → repli sur le modèle complet.
+        info.mode = "x";
+      }
+    }
+    if (info.mode === "z" || info.mode === "x") {
+      if (info.boites.length) {
+        const b = new THREE.Box3();
+        for (const bb of info.boites) b.union(bb);
+        info.centreRef = b.getCenter(new THREE.Vector3());
+        info.tailleRef = b.getSize(new THREE.Vector3());
+        info.basRef = b.min.y;
+      }
+    }
+    return info;
+  }
+
   // Corrige les matériaux problématiques sur fond transparent :
   // KHR_materials_transmission + alphaMode BLEND (ex: verres de lunettes.glb,
   // opacité 0.25) rend noir/opaque sans arrière-plan réfléchissant. On
@@ -247,18 +310,11 @@
     });
   }
 
-  // Normalise un modèle chargé : largeur ramenée à 1 unité (= largeur du
-  // visage), centré en x/z, base (ou centre vertical) posée à y=0.
-  function preparerModele(THREE, brut, mode) {
+  // Prépare un modèle chargé : corrige les matériaux. Le modèle garde son
+  // échelle d'origine (l'échelle d'affichage vient du nœud de référence,
+  // voir calculerCible3D).
+  function preparerModele(brut) {
     corrigerMateriaux(brut);
-    const boite = new THREE.Box3().setFromObject(brut);
-    const taille = boite.getSize(new THREE.Vector3());
-    brut.scale.setScalar(1 / (taille.x || 1));
-    const b2 = new THREE.Box3().setFromObject(brut);
-    const c2 = b2.getCenter(new THREE.Vector3());
-    brut.position.x -= c2.x;
-    brut.position.z -= c2.z;
-    brut.position.y -= mode === "centre" ? c2.y : b2.min.y;
     const g = new THREE.Group();
     g.add(brut);
     return g;
@@ -273,9 +329,10 @@
       loader.load(chemin, resolve, undefined, (e) => reject(new Error("Chargement impossible : " + entree.fichier)));
     });
     const brut = filtrerNoeuds(gltf.scene, entree.garder);
-    const modele = preparerModele(THREE, brut, REGLAGE_TYPES[entree.type].mode);
-    cacheModeles.set(nom, modele);
-    return modele;
+    const modele = preparerModele(brut);
+    const valeur = { modele, info: mesurerRef(THREE, brut, entree) };
+    cacheModeles.set(nom, valeur);
+    return valeur;
   }
 
   // ------------------------------------------------------------
@@ -312,12 +369,11 @@
     canvas.height = H;
     const ctx = canvas.getContext("2d");
 
-    // Scène 3D en repère PIXELS de la vidéo, y vers le haut :
-    // un point (px, H - py) de l'image (py mesuré depuis le haut) se place tel quel.
-    // near/far larges (±5000) : les objets sont à l'échelle PIXELS (centaines
-    // d'unités), l'ancienne plage ±100 coupait les modèles.
+    // Scène 3D en CENTIMÈTRES, caméra perspective à l'origine regardant vers
+    // -z (x droite, y haut) — le même repère que la matrice MediaPipe : la
+    // tête est posée par la matrice, l'objet vient s'y accrocher.
     const scene = new THREE.Scene();
-    const camera = new THREE.OrthographicCamera(0, W, H, 0, -5000, 5000);
+    const camera = new THREE.PerspectiveCamera(REGLAGE.fov, W / H, 1, 10000);
     // L'environnement PMREM éclaire les métaux ; on baisse les lumières
     // directes pour ne pas brûler les couleurs.
     scene.add(new THREE.AmbientLight(0xffffff, 0.35));
@@ -347,9 +403,10 @@
     salle.dispose();
     pmrem.dispose();
 
-    // Instance de l'objet choisi (clone du modèle en cache)
-    const modele = await chargerModele(THREE, GLTFLoader, nomObjet);
-    const objet = modele.clone();
+    // Instance de l'objet choisi (clone du modèle en cache) + ses mesures.
+    const chargement = await chargerModele(THREE, GLTFLoader, nomObjet);
+    const objet = chargement.modele.clone();
+    const info = chargement.info;
     objet.visible = false;
     scene.add(objet);
 
@@ -368,92 +425,332 @@
       renderer: renderer,
       camera: camera,
       objet: objet,
+      info: info,
+      THREE: THREE,
       objetVisible: false,
       lastVideoTime: -1,
       derniereFaceMs: 0,
       filtres: null,
       dernierT: 0,
       lissage: null,
+      pointsDebug: [],
+      debugGroupe: null,
+      debugPoints: null,
+      debugBoite: null,
       largeur: W,
       hauteur: H,
     });
+    majDebugScene();
 
     boucle(landmarker);
     return pisteTraitee;
   }
 
-  // ------------------------------------------------------------
-  // Point d'ancrage par type d'objet ("respecter chaque objet")
-  // ------------------------------------------------------------
-  // Points du visage utilisés :
-  //   10  → haut du front     234 / 454 → tempes
-  //   33 / 263 → coins externes des yeux (inclinaison de la tête)
-  //   1 → bout du nez         152 → bas du menton
-  // Tout est calculé en PIXELS image (y vers le bas) ; la conversion vers le
-  // repère scène (y vers le haut) se fait dans boucle().
-  // Les surcharges par objet (largeur / dy / modeAncre) écrasent le type.
-  function ciblePour(entree, lm, W, H) {
-    const R = { ...REGLAGE_TYPES[entree.type] };
-    if (entree.largeur != null) R.largeur = entree.largeur;
-    if (entree.dy != null) R.dy = entree.dy;
-    if (entree.modeAncre != null) R.mode = entree.modeAncre;
+  // ============================================================
+  // SUIVI 3D DE LA TÊTE ET ANCRAGE PAR TYPE D'OBJET
+  // ============================================================
+  // Repère scène : CENTIMÈTRES, caméra à l'origine regardant vers -z
+  // (x droite, y haut) — le même que la matrice MediaPipe.
+  //
+  // La matrice facialTransformationMatrixes[0] donne la pose complète de la
+  // tête (position + rotation) ; les landmarks fournissent les points
+  // d'ancrage. Chaque landmark (u,v,z normalisés) est converti en point 3D
+  // du repère caméra pour une tête à la profondeur d :
+  //   X = (u·W − W/2)·cm   Y = (H/2 − v·H)·cm   Z = −d − z·W·cm
+  // avec cm = d/f et f = (H/2)/tan(fov/2) la focale en pixels. Les points
+  // sont passés dans le repère LOCAL de la tête (inverse de la pose) pour
+  // y placer l'objet, puis re-transformés par la pose : l'objet suit le yaw
+  // et le pitch, pas seulement le roll.
+  //
+  // Points du visage utilisés (indices du maillage 478 points) :
+  //   10 → haut du front          152 → bas du menton
+  //   234 / 454 → tempes/oreilles 172 / 397 → mâchoire
+  //   468 / 473 → centres des iris
+  //   1 → bout du nez   0 → lèvre supérieure   13 / 14 → centre de la bouche
+  //   61 / 291 → coins de la bouche
+  // En repli (matrice absente ou aberrante) : mode 2D historique — roll seul
+  // (via les coins des yeux 33/263), distance tête↔caméra fixe.
 
-    const P = (l) => ({ x: l.x * W, y: l.y * H });
-    const tG = P(lm[234]);
-    const tD = P(lm[454]);
-    const front = P(lm[10]);
-    const menton = P(lm[152]);
-    const oG = P(lm[33]);
-    const oD = P(lm[263]);
-    const w = Math.hypot(tD.x - tG.x, tD.y - tG.y);
-    const h = Math.hypot(front.x - menton.x, front.y - menton.y);
-    if (w < 4 || h < 4) return null; // détection aberrante → ignorée
+  // Convertit un landmark (u,v,z normalisés) en point 3D du repère caméra
+  // (cm), pour une tête à la profondeur d et une focale f (pixels).
+  function landmarkVers3D(v, l, W, H, d, f) {
+    const cm = d / f; // cm par pixel au plan de la tête
+    return v.set(
+      (l.x * W - W / 2) * cm,
+      (H / 2 - l.y * H) * cm,
+      -d - (l.z || 0) * W * cm,
+    );
+  }
+
+  // Pose de la tête depuis la matrice MediaPipe (4x4, column-major) :
+  // renvoie { p, q, d } (position cm, quaternion, profondeur cm) ou null si
+  // la matrice est absente ou aberrante → repli 2D.
+  function poseTete(THREE, matrice) {
+    if (!matrice || !matrice.data || matrice.data.length !== 16) return null;
+    const m = new THREE.Matrix4().fromArray(matrice.data);
+    const p = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    const echelle = new THREE.Vector3();
+    m.decompose(p, q, echelle);
+    const d = -p.z; // la caméra est à l'origine et regarde vers -z
+    if (!(d > 2 && d < 300)) return null;
+    if (!(echelle.x > 0.2 && echelle.x < 5)) return null;
+    return { p, q, d };
+  }
+
+  // Pose de repli 2D : distance fixe, roll seul (via les coins des yeux).
+  function poseTete2D(THREE, lm, W, H, f) {
+    const d = REGLAGE.profondeurDefaut;
+    const oG = landmarkVers3D(new THREE.Vector3(), lm[33], W, H, d, f);
+    const oD = landmarkVers3D(new THREE.Vector3(), lm[263], W, H, d, f);
     // Image non miroir (comme la vidéo publiée) : angle mesuré dans le repère
-    // image (y bas) puis converti en repère scène (y haut).
+    // image (y vers le bas) puis converti en repère scène (y vers le haut).
     const roll = -Math.atan2(oD.y - oG.y, oD.x - oG.x);
+    return {
+      p: new THREE.Vector3(0, 0, -d),
+      q: new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, roll)),
+      d,
+    };
+  }
 
-    // Proportions de la TÊTE (au-delà du maillage facial) :
-    const teteLargeur = w * 1.18;          // crâne + cheveux + oreilles
-    const sommetY = front.y - 0.38 * h;    // haut du crâne estimé
+  // Calcule la cible 3D de l'objet pour l'image détectée :
+  //   pos {x,y,z} en cm (repère caméra), pitch/yaw/roll (rad, Euler YXZ),
+  //   sx/sy/sz (échelles du modèle), debug (points à dessiner, mode debug).
+  // Renvoie null si la détection est inexploitable.
+  function calculerCible3D(THREE, entree, info, lm, W, H, tete, f) {
+    const R = { ...(DEFAUTS_TYPES[entree.type] || {}) };
+    if (entree.facteur != null) R.facteur = entree.facteur;
+    if (entree.dy != null) R.dy = entree.dy;
 
-    const cxTempon = (tG.x + tD.x) / 2;
-    const ed = Math.hypot(oD.x - oG.x, oD.y - oG.y);
+    const d = tete.d;
+    const V = (i) => landmarkVers3D(new THREE.Vector3(), lm[i], W, H, d, f);
+    const invQ = tete.q.clone().invert();
+    const local = (v) => v.sub(tete.p).applyQuaternion(invQ);
+    const milieu = (a, b) => a.clone().add(b).multiplyScalar(0.5);
 
-    let cx, cy, s;
-    switch (R.ancre) {
-      case "sommet":
-        // Base du chapeau posée sur le crâne, mordant légèrement (dy sous le sommet)
-        cx = cxTempon;
-        cy = sommetY + R.dy * h;
-        s = teteLargeur * R.largeur;
+    // Points dans le repère LOCAL de la tête :
+    const tempG = local(V(234));
+    const tempD = local(V(454));
+    const front = local(V(10));
+    const menton = local(V(152));
+    const hVisage = front.distanceTo(menton);
+    if (hVisage < 1) return null; // détection aberrante → ignorée
+
+    // s (ou sx/sy/sz) : échelle du modèle ; ancre : point (repère local de
+    // la tête) sur lequel le point de référence du modèle doit tomber.
+    let s = 1, sy = null, sz = null;
+    let ancre, refPoint;
+
+    switch (entree.type) {
+      case "chapeau": {
+        // Diamètre du nœud de référence (taille.z : les nœuds sont
+        // symétriques) = largeur de tête (tempes × 1.18) × facteur. Le bord
+        // bas du nœud se pose sur le haut du front (landmark 10) + dy.
+        s = (tempG.distanceTo(tempD) * 1.18 * R.facteur) / (info.tailleRef.z || 1);
+        ancre = front.clone();
+        ancre.y -= R.dy * hVisage;
+        refPoint = new THREE.Vector3(info.centreRef.x, info.basRef, info.centreRef.z);
         break;
-      case "front":
-        cx = cxTempon;
-        cy = front.y + R.dy * h;
-        s = teteLargeur * R.largeur;
+      }
+      case "casque": {
+        // Les centres des coques (écart info.ecart en unités modèle) tombent
+        // sur les oreilles (234/454, hauteur d'oreille) ; l'arceau passe
+        // au-dessus du crâne.
+        s = (tempG.distanceTo(tempD) * R.facteur) / (info.ecart || 1);
+        ancre = milieu(tempG, tempD);
+        refPoint = info.centreRef.clone();
         break;
-      case "yeux":
-        cx = (oG.x + oD.x) / 2;
-        cy = (oG.y + oD.y) / 2 + R.dy * h;
-        s = ed * R.largeur;
+      }
+      case "yeux": {
+        // La distance entre les centres des deux verres (info.ecart) = la
+        // distance entre les pupilles (centres des iris 468/473) ; centre
+        // vertical sur le milieu des pupilles.
+        const pG = V(468);
+        const pD = V(473);
+        s = (pG.distanceTo(pD) * R.facteur) / (info.ecart || 1);
+        ancre = local(milieu(pG, pD));
+        refPoint = info.centreRef.clone();
         break;
+      }
       case "nez": {
-        const nez = P(lm[1]);
-        cx = nez.x;
-        cy = nez.y + R.dy * h;
-        s = teteLargeur * R.largeur;
+        // Largeur = 1.3 × largeur de bouche (61/291) ; ancrée ENTRE le bout
+        // du nez (1) et la lèvre supérieure (0), pas posée sur le nez.
+        const nez = local(V(1));
+        const levre = local(V(0));
+        const bouche = local(V(61)).distanceTo(local(V(291)));
+        s = (bouche * R.facteur) / (info.tailleRef.x || 1);
+        ancre = milieu(nez, levre);
+        ancre.y -= R.dy * hVisage;
+        refPoint = info.centreRef.clone();
         break;
       }
       case "menton": {
-        cx = cxTempon;
-        cy = menton.y + R.dy * h;
-        s = teteLargeur * R.largeur;
+        // Échelle non uniforme : largeur = mâchoire (172/397) ; hauteur telle
+        // que le trou de bouche du modèle (y = -0.22, bas du modèle à
+        // y = -1.38) tombe sur le centre de la bouche (13/14) et que le bas
+        // arrive à ~0.08 × hauteur du visage SOUS le menton (152).
+        const machG = local(V(172));
+        const machD = local(V(397));
+        const bouche = local(milieu(V(13), V(14)));
+        const sx = (machG.distanceTo(machD) * R.facteur) / (info.tailleRef.x || 1);
+        const TROU_BOUCHE_Y = -0.22;   // mesures barbe.glb (unités modèle)
+        const TROU_VERS_BAS = 1.16;    // trou de bouche → bas du modèle
+        sy = (bouche.y - (menton.y - 0.08 * hVisage)) / TROU_VERS_BAS;
+        s = sx;
+        sz = sx;
+        ancre = bouche.clone();
+        refPoint = new THREE.Vector3(info.centreRef.x, TROU_BOUCHE_Y, info.centreRef.z);
         break;
       }
       default:
         return null;
     }
-    return { cx, cy, s, roll };
+
+    const sx = s;
+    const syEch = sy == null ? s : sy;
+    const szEch = sz == null ? s : sz;
+
+    // Décalage de l'objet dans le repère local : ancre − point de référence
+    // mis à l'échelle, puis re-transformé par la pose de la tête.
+    const offset = new THREE.Vector3(
+      ancre.x - refPoint.x * sx,
+      ancre.y - refPoint.y * syEch,
+      ancre.z - refPoint.z * szEch,
+    ).applyQuaternion(tete.q);
+    const pos = tete.p.clone().add(offset);
+
+    // Rotation = pose de la tête (+ inclinaison fixe des chapeaux, dans le
+    // repère local de la tête).
+    const quat = tete.q.clone();
+    if (entree.type === "chapeau") {
+      quat.multiply(new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(REGLAGE.inclinaison, 0, 0)));
+    }
+    const e = new THREE.Euler().setFromQuaternion(quat, "YXZ");
+
+    // Points pour le mode debug : landmarks utilisés (verts) + ancre (rouge).
+    const debug = [];
+    if (REGLAGE.debug) {
+      const verts = entree.type === "yeux" ? [10, 152, 468, 473]
+        : entree.type === "casque" ? [234, 454]
+        : entree.type === "nez" ? [1, 0, 61, 291]
+        : entree.type === "menton" ? [13, 14, 152, 172, 397]
+        : [10, 234, 454];
+      for (const i of verts) debug.push({ v: V(i), c: [0, 1, 0] });
+      debug.push({
+        v: tete.p.clone().add(ancre.clone().applyQuaternion(tete.q)),
+        c: [1, 0.2, 0.2],
+      });
+    }
+    return { pos, pitch: e.x, yaw: e.y, roll: e.z, sx, sy: syEch, sz: szEch, debug };
+  }
+
+  // Lisse la cible avec le filtre One-Euro (position, échelles, angles) —
+  // chaque composante a son propre filtre adaptatif.
+  function lisserCible(cible) {
+    const CLES = ["px", "py", "pz", "sx", "sy", "sz", "yaw", "pitch", "roll"];
+    const t = performance.now();
+    if (!etat.filtres) {
+      etat.filtres = {};
+      for (const k of CLES) {
+        etat.filtres[k] = new FiltreOneEuro(REGLAGE.minCutoff, REGLAGE.beta, REGLAGE.dCutoff);
+      }
+      etat.dernierT = t;
+      etat.lissage = {
+        pos: { x: cible.pos.x, y: cible.pos.y, z: cible.pos.z },
+        sx: cible.sx, sy: cible.sy, sz: cible.sz,
+        yaw: cible.yaw, pitch: cible.pitch, roll: cible.roll,
+      };
+      return;
+    }
+    const dt = Math.max((t - etat.dernierT) / 1000, 1 / 120);
+    etat.dernierT = t;
+    const F = etat.filtres;
+    etat.lissage = {
+      pos: {
+        x: F.px.filtre(cible.pos.x, dt),
+        y: F.py.filtre(cible.pos.y, dt),
+        z: F.pz.filtre(cible.pos.z, dt),
+      },
+      sx: F.sx.filtre(cible.sx, dt),
+      sy: F.sy.filtre(cible.sy, dt),
+      sz: F.sz.filtre(cible.sz, dt),
+      yaw: F.yaw.filtre(cible.yaw, dt),
+      pitch: F.pitch.filtre(cible.pitch, dt),
+      roll: F.roll.filtre(cible.roll, dt),
+    };
+  }
+
+  // ------------------------------------------------------------
+  // Mode debug : landmarks utilisés (verts), ancre (rouge) et boîte de
+  // l'objet (magenta), dessinés DANS la scène — donc visibles aussi par
+  // l'interlocuteur, pratique pour valider ce qui est publié.
+  // ------------------------------------------------------------
+  function dessinerDebug() {
+    const g = etat.debugGroupe;
+    if (!g) return;
+    const pts = etat.pointsDebug || [];
+    const geo = etat.debugPoints.geometry;
+    const posAttr = geo.getAttribute("position");
+    const colAttr = geo.getAttribute("color");
+    let n = 0;
+    for (const p of pts) {
+      if (n >= posAttr.count) break;
+      posAttr.setXYZ(n, p.v.x, p.v.y, p.v.z);
+      colAttr.setXYZ(n, p.c[0], p.c[1], p.c[2]);
+      n++;
+    }
+    geo.setDrawRange(0, n);
+    posAttr.needsUpdate = true;
+    colAttr.needsUpdate = true;
+    if (etat.objetVisible) {
+      etat.debugBoite.box.setFromObject(etat.objet);
+      etat.debugBoite.visible = true;
+    } else {
+      etat.debugBoite.visible = false;
+    }
+  }
+
+  // Crée/supprime les objets de debug dans la scène courante.
+  function majDebugScene() {
+    const THREE = etat.THREE;
+    if (!etat.scene || !THREE) return;
+    if (REGLAGE.debug && !etat.debugGroupe) {
+      const groupe = new THREE.Group();
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(24 * 3), 3));
+      geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(24 * 3), 3));
+      const points = new THREE.Points(geo, new THREE.PointsMaterial({
+        size: 8, sizeAttenuation: false, vertexColors: true,
+        depthTest: false, transparent: true,
+      }));
+      points.frustumCulled = false;
+      groupe.add(points);
+      const boite = new THREE.Box3Helper(new THREE.Box3(), 0xff00ff);
+      boite.visible = false;
+      groupe.add(boite);
+      etat.scene.add(groupe);
+      etat.debugGroupe = groupe;
+      etat.debugPoints = points;
+      etat.debugBoite = boite;
+    } else if (!REGLAGE.debug && etat.debugGroupe) {
+      etat.scene.remove(etat.debugGroupe);
+      etat.debugGroupe.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material) o.material.dispose();
+      });
+      etat.debugGroupe = null;
+      etat.debugPoints = null;
+      etat.debugBoite = null;
+    }
+  }
+
+  // Objets3D.debug(true/false) : mode debug (réglage à l'œil des facteurs).
+  // Désactivé par défaut.
+  function debug(actif) {
+    REGLAGE.debug = !!actif;
+    majDebugScene();
+    console.log("[OBJETS3D] mode debug " + (REGLAGE.debug ? "activ\u00e9" : "d\u00e9sactiv\u00e9"));
   }
 
   function boucle(landmarker) {
@@ -489,28 +786,18 @@
         const res = landmarker.detectForVideo(video, performance.now());
         if (res && res.faceLandmarks && res.faceLandmarks.length > 0) {
           etat.derniereFaceMs = performance.now();
+          const lm = res.faceLandmarks[0];
           const entree = CATALOGUE[etat.nomObjet] || CATALOGUE.bonnet;
-          const cible = ciblePour(entree, res.faceLandmarks[0], W, H);
+          const THREE = etat.THREE;
+          const f = H / 2 / Math.tan((REGLAGE.fov * Math.PI) / 360);
+          // Pose complète de la tête (position + rotation) ; repli 2D
+          // (roll seul) si la matrice est absente ou aberrante.
+          const tete = poseTete(THREE, res.facialTransformationMatrixes && res.facialTransformationMatrixes[0])
+            || poseTete2D(THREE, lm, W, H, f);
+          const cible = calculerCible3D(THREE, entree, etat.info, lm, W, H, tete, f);
           if (cible) {
-            // Filtre One-Euro : stable à l'arrêt, réactif en mouvement.
-            if (!etat.filtres) {
-              etat.filtres = {
-                cx: new FiltreOneEuro(REGLAGE.minCutoff, REGLAGE.beta, REGLAGE.dCutoff),
-                cy: new FiltreOneEuro(REGLAGE.minCutoff, REGLAGE.beta, REGLAGE.dCutoff),
-                s: new FiltreOneEuro(REGLAGE.minCutoff, REGLAGE.beta, REGLAGE.dCutoff),
-                roll: new FiltreOneEuro(REGLAGE.minCutoff, REGLAGE.beta, REGLAGE.dCutoff),
-              };
-              etat.dernierT = performance.now();
-            }
-            const t = performance.now();
-            const dt = Math.max((t - etat.dernierT) / 1000, 1 / 120);
-            etat.dernierT = t;
-            etat.lissage = {
-              cx: etat.filtres.cx.filtre(cible.cx, dt),
-              cy: etat.filtres.cy.filtre(cible.cy, dt),
-              s: etat.filtres.s.filtre(cible.s, dt),
-              roll: etat.filtres.roll.filtre(cible.roll, dt),
-            };
+            lisserCible(cible);
+            if (cible.debug) etat.pointsDebug = cible.debug;
             if (!etat.objetVisible) {
               etat.objet.visible = true;
               etat.objetVisible = true;
@@ -528,15 +815,20 @@
       etat.objetVisible = false;
     }
 
-    // Positionne l'objet (repère scène : y vers le haut, en pixels).
+    // Positionne l'objet (repère scène en cm ; la caméra perspective
+    // projette dans l'image).
     if (etat.lissage && etat.objetVisible) {
       const L = etat.lissage;
-      etat.objet.position.set(L.cx, H - L.cy, 0);
-      etat.objet.scale.setScalar(Math.max(L.s, 1));
-      const type = CATALOGUE[etat.nomObjet] ? CATALOGUE[etat.nomObjet].type : "chapeau";
-      etat.objet.rotation.z = L.roll;
-      etat.objet.rotation.x = type === "chapeau" ? REGLAGE.inclinaison : 0;
+      etat.objet.position.set(L.pos.x, L.pos.y, L.pos.z);
+      etat.objet.rotation.set(L.pitch, L.yaw, L.roll, "YXZ");
+      etat.objet.scale.set(
+        Math.max(L.sx, 0.001),
+        Math.max(L.sy, 0.001),
+        Math.max(L.sz, 0.001),
+      );
     }
+
+    dessinerDebug();
 
     // Compose : rendu 3D transparent dessiné PAR-DESSUS la vidéo, dans le
     // canvas qui alimente la piste publiée.
@@ -598,6 +890,12 @@
     etat.lissage = null;
     etat.filtres = null;
     etat.dernierT = 0;
+    etat.pointsDebug = [];
+    etat.debugGroupe = null;
+    etat.debugPoints = null;
+    etat.debugBoite = null;
+    etat.info = null;
+    etat.THREE = null;
     etat.lastVideoTime = -1;
   }
 
@@ -669,5 +967,6 @@
     objetActif,
     pisteSource,
     afficherSelection,
+    debug,
   };
 })();
