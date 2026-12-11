@@ -3127,8 +3127,61 @@ button, [role="button"] { cursor: pointer; }
   handleIceServers = (data) => {
     if (data.iceServers && Array.isArray(data.iceServers)) {
       CallManager.RTC_CONFIG.iceServers = data.iceServers;
+      this.iceServersRecus = true;
+      // Cache local (24 h) : réutilisé si le serveur tarde à répondre.
+      try {
+        localStorage.setItem("iceServersCache", JSON.stringify({
+          iceServers: data.iceServers,
+          date: Date.now(),
+        }));
+      } catch (e) { /* localStorage indisponible */ }
       console.log("\uD83E\uDDCA IceServers TURN re\u00E7us et configur\u00E9s :", data.iceServers.length, "serveurs");
+      if (this.iceServersEnAttente) {
+        const finir = this.iceServersEnAttente;
+        this.iceServersEnAttente = null;
+        finir();
+      }
     }
+  };
+
+  // Attend les iceServers du serveur (message "ice-servers") AVANT de créer
+  // une RTCPeerConnection : sinon on part avec le STUN Google seul et les
+  // identifiants TURN n'arrivent qu'après l'inscription. Attente bornée
+  // (~1,5 s) + cache localStorage (24 h) réutilisé si le réseau tarde.
+  // Ne rejette jamais : à la limite on continue sur le STUN par défaut.
+  ensureIceServers = (delaiMs = 1500) => {
+    const CLE = "iceServersCache";
+    return new Promise((resolve) => {
+      // Déjà reçus dans cette session → prêt immédiatement.
+      if (this.iceServersRecus) {
+        resolve(CallManager.RTC_CONFIG.iceServers);
+        return;
+      }
+      let fini = false;
+      const finir = (source) => {
+        if (fini) return;
+        fini = true;
+        clearTimeout(timer);
+        this.iceServersEnAttente = null;
+        console.log("\uD83E\uDDCA iceServers pr\u00EAts (" + source + ") :", CallManager.RTC_CONFIG.iceServers.length);
+        resolve(CallManager.RTC_CONFIG.iceServers);
+      };
+      // Cache frais → on part dessus sans attendre le réseau ; la réponse
+      // du serveur rafraîchira le cache en arrière-plan.
+      try {
+        const cache = JSON.parse(localStorage.getItem(CLE) || "null");
+        if (cache && Array.isArray(cache.iceServers) && cache.iceServers.length
+            && Date.now() - cache.date < 24 * 3600 * 1000) {
+          CallManager.RTC_CONFIG.iceServers = cache.iceServers;
+          this.requestIceServers(); // rafraîchissement en arrière-plan
+          finir("cache");
+          return;
+        }
+      } catch (e) { /* pas de cache exploitable */ }
+      const timer = setTimeout(() => finir("timeout " + delaiMs + "ms"), delaiMs);
+      this.iceServersEnAttente = () => finir("serveur");
+      this.requestIceServers();
+    });
   };
 
   handleRegistered = (data) => {
@@ -3472,13 +3525,18 @@ button, [role="button"] { cursor: pointer; }
 
     const delay = Math.min(
       Math.pow(2, this.reconnectAttempts - 1) * 1000,
-      30000
+      15000
     );
 
     console.log(`\uD83D\uDD04 Reconnexion WebSocket dans ${delay}ms (tentative ${this.reconnectAttempts})`);
 
-    // Afficher indicateur visuel de reconnexion
-    this.updateStatus(`Reconnexion en cours... (${this.reconnectAttempts})`);
+    // Render dort \u00E0 froid (d\u00E9marrage 30-60 s) : apr\u00E8s deux tentatives
+    // rat\u00E9es, on affiche un message plus parlant qu'un simple compteur.
+    this.updateStatus(
+      this.reconnectAttempts >= 2
+        ? "R\u00E9veil du serveur..."
+        : `Reconnexion en cours... (${this.reconnectAttempts})`
+    );
 
     this.reconnectTimer = setTimeout(
       () => this.connectWebSocket(),
@@ -4275,21 +4333,29 @@ button, [role="button"] { cursor: pointer; }
         activerAudioSessionIOS(this.isSpeakerOn ? "speaker" : "receiver");
       }
 
-      // Android: Toujours forcer l'\u00E9couteur par d\u00E9faut (comme WhatsApp)
+      // Android: Toujours forcer l'\u00E9couteur par d\u00E9faut (comme WhatsApp).
+      // Route audio lanc\u00E9e EN ARRI\u00C8RE-PLAN : elle ne doit pas retarder la
+      // cr\u00E9ation de l'offer ni l'envoi de l'appel (latence per\u00E7ue).
       if (this.isAndroid()) {
-        try {
-          const initialRoute = await this.setAudioRoute("earpiece");
-          // setAudioRoute met d\u00E9j\u00E0 \u00E0 jour currentAudioRoute avec la route r\u00E9elle
-          this.isSpeakerOn = this.currentAudioRoute === "speaker";
-          this.updateAudioRouteIcon();
-          console.log("\uD83D\uDD0A Route audio initialis\u00E9e: " + this.currentAudioRoute + " (\u00E9couteur par d\u00E9faut)");
-        } catch (audioError) {
-          console.warn("\u26A0\uFE0F Erreur initialisation route audio (poursuite quand m\u00EAme):", audioError);
-          // Valeurs par d\u00E9faut si le plugin \u00E9choue
-          this.currentAudioRoute = "earpiece";
-          this.isSpeakerOn = false;
-        }
+        (async () => {
+          try {
+            const initialRoute = await this.setAudioRoute("earpiece");
+            // setAudioRoute met d\u00E9j\u00E0 \u00E0 jour currentAudioRoute avec la route r\u00E9elle
+            this.isSpeakerOn = this.currentAudioRoute === "speaker";
+            this.updateAudioRouteIcon();
+            console.log("\uD83D\uDD0A Route audio initialis\u00E9e: " + this.currentAudioRoute + " (\u00E9couteur par d\u00E9faut)");
+          } catch (audioError) {
+            console.warn("\u26A0\uFE0F Erreur initialisation route audio (poursuite quand m\u00EAme):", audioError);
+            // Valeurs par d\u00E9faut si le plugin \u00E9choue
+            this.currentAudioRoute = "earpiece";
+            this.isSpeakerOn = false;
+          }
+        })();
       }
+
+      // Attendre les iceServers (TURN) du serveur, born\u00E9 \u00E0 ~1,5 s (cache
+      // localStorage si le r\u00E9seau tarde) avant de cr\u00E9er la connexion.
+      await this.ensureIceServers();
 
       this.peerConnection = new this.activeRTC.PeerConnection(CallManager.RTC_CONFIG);
 
@@ -8473,7 +8539,9 @@ showLocalStorageOnScreen = () => {
   };
 
   // Cr\u00E9e la connexion WebRTC avec UN participant et y branche mes pistes.
-  createGroupPeer = (peerId) => {
+  // Async : on attend d'abord les iceServers (TURN), born\u00E9 ~1,5 s.
+  createGroupPeer = async (peerId) => {
+    await this.ensureIceServers();
     const pc = new RTCPeerConnection(CallManager.RTC_CONFIG);
     const peer = {
       pc,

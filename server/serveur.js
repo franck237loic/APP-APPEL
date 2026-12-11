@@ -19,6 +19,10 @@ const http = require("http");
 const crypto = require("crypto");
 const { WebSocketServer, WebSocket } = require("ws");
 
+// IMPORTANT — Render : garder l'instance toujours active (plan payant ou
+// ping externe de GET /health toutes les 5 min), sinon le démarrage à froid
+// prend 30-60 s et les appels ratent leur fenêtre de signalisation.
+
 // Imports Firebase Admin v10+ / v11+
 const { initializeApp, cert } = require("firebase-admin/app");
 const { getMessaging } = require("firebase-admin/messaging");
@@ -29,31 +33,36 @@ function safeSetTimeout(fn, delay) {
   if (delay > MAX_TIMEOUT_MS) return setTimeout(() => safeSetTimeout(fn, delay - MAX_TIMEOUT_MS), MAX_TIMEOUT_MS);
   return setTimeout(fn, Math.max(0, delay));
 }
-// Configuration TURN depuis variables d'environnement
-const TURN_CONFIG = {
-  iceServers: [
-    {
-      urls: "stun:stun.relay.metered.ca:80"
-    },
-    {
-      urls: process.env.TURN_URL || "turn:socialstatus.furthermarket.com:80",
-      username: process.env.TURN_USERNAME || "coturn",
-      credential: process.env.TURN_CREDENTIAL || "Fm@camtel2026coturn"
-    },
-    {
-      urls: process.env.TURN_URL_UDP || "turn:socialstatus.furthermarket.com:443?transport=udp",
-      username: process.env.TURN_USERNAME || "coturn",
-      credential: process.env.TURN_CREDENTIAL || "Fm@camtel2026coturn"
-    },
-    {
-      urls: process.env.TURN_URL_TCP || "turn:socialstatus.furthermarket.com:443?transport=tcp",
-      username: process.env.TURN_USERNAME || "coturn",
-      credential: process.env.TURN_CREDENTIAL || "Fm@camtel2026coturn"
-    }
-  ],
-  iceTransportPolicy: "relay",
-  bundlePolicy: "max-bundle"
-};
+// Configuration TURN — variables d'environnement UNIQUEMENT (aucun
+// identifiant en dur). Schéma coturn "use-auth-secret" : si TURN_SECRET est
+// défini, on génère des identifiants ÉPHÉMÈRES par session (username =
+// expiration UNIX, credential = HMAC-SHA1(secret, username) en base64),
+// à configurer côté coturn avec `use-auth-secret` + `static-auth-secret`.
+// Sans TURN_SECRET, seuls les STUN sont renvoyés.
+const nodeCrypto = require("crypto");
+const TURN_SECRET = process.env.TURN_SECRET || "";
+const TURN_URLS = [
+  process.env.TURN_URL,
+  process.env.TURN_URL_UDP,
+  process.env.TURN_URL_TCP,
+].filter(Boolean);
+// PAS de iceTransportPolicy "relay" ici : ce n'est pas utilisé par le
+// client (il fait du best-effort direct puis TURN en dernier recours).
+
+function iceServersPourSession(dureeMs = 3600 * 1000) {
+  const serveurs = [{ urls: "stun:stun.relay.metered.ca:80" }];
+  if (!TURN_URLS.length || !TURN_SECRET) return serveurs;
+  const expiration = Math.floor(Date.now() / 1000) + Math.floor(dureeMs / 1000);
+  const username = String(expiration);
+  const credential = nodeCrypto
+    .createHmac("sha1", TURN_SECRET)
+    .update(username)
+    .digest("base64");
+  for (const urls of TURN_URLS) {
+    serveurs.push({ urls, username, credential });
+  }
+  return serveurs;
+}
 
 // Initialisation de Firebase
 // Essayer de lire depuis une variable d'environnement (Render) ou depuis un fichier local
@@ -82,6 +91,12 @@ const app = express();
 
 // Nettoie les sch\u00E9mas PATCH/POST REST (qui \u00E9taient cass\u00E9s : req.body undefined \u2192 500)
 app.use(express.json({ limit: "2mb" }));
+
+// Sonde de veille : r\u00E9pond 200 IMM\u00C9DIATEMENT, sans Firebase ni Firestore.
+// \u00C0 pinger toutes les 5 min pour emp\u00EAcher Render de s'endormir.
+app.get("/health", (req, res) => {
+  res.status(200).json({ status: "ok", uptime: process.uptime() });
+});
 
 // Middleware CORS permissif pour wake-up Render + tests
 app.use((req, res, next) => {
@@ -3816,12 +3831,12 @@ wss.on("connection", (ws) => {
         return;
       }
 
-      // 2. Fournir les iceServers TURN (credentials s\u00E9curis\u00E9s)
+      // 2. Fournir les iceServers TURN (identifiants \u00E9ph\u00E9m\u00E8res par session)
       if (type === "get-ice-servers") {
         ws.send(
           JSON.stringify({
             type: "ice-servers",
-            iceServers: TURN_CONFIG.iceServers,
+            iceServers: iceServersPourSession(),
           }),
         );
         return;
