@@ -111,7 +111,7 @@
   //   dy      : décalage vertical de l'ancre, en fraction de hauteur du
   //             visage, POSITIF = vers le bas.
   const DEFAUTS_TYPES = {
-    chapeau: { facteur: 1.0, dy: 0.05 },
+    chapeau: { facteur: 0.9, dy: 0.05 },
     casque: { facteur: 1.0, dy: 0 },
     yeux: { facteur: 1.0, dy: 0 },
     nez: { facteur: 1.3, dy: 0 },
@@ -162,19 +162,22 @@
   //            verres des lunettes, coques du casque), "barbe" (ancrage
   //            spécifique, échelle non uniforme).
   // facteur/dy : surcharge des défauts du type (réglage à l'œil, cf. debug).
+  // NB chapeaux : dy = hauteur à laquelle se place le POINT LE PLUS BAS du
+  // modèle (le bord de la visière), mesuré depuis le haut du front (point 10)
+  // en fraction de la hauteur du visage. Mesures des .glb par
+  // scripts/mesure-glb.js (node scripts/mesure-glb.js).
   const CATALOGUE = {
-    bonnet: { fichier: "bonnet.glb", label: "Bonnet de No\u00ebl", icone: "fa-solid fa-snowflake", type: "chapeau", garder: null, refNoeud: "CorpsBonnet", modeRef: "z", dy: 0.10 },
-    beret: { fichier: "beret.glb", label: "B\u00e9ret", icone: "fa-solid fa-graduation-cap", type: "chapeau", garder: ["Beret"], refNoeud: "Beret_Bandeau", modeRef: "z", facteur: 1.3, dy: 0.05 },
-    casquette: { fichier: "casquette.glb", label: "Casquette", icone: "fa-solid fa-baseball", type: "chapeau", garder: ["Bouton", "Calotte", "Visiere"], refNoeud: "Calotte", modeRef: "z", dy: 0.05 },
-    casque: { fichier: "casque.glb", label: "Casque audio", icone: "fa-solid fa-headphones", type: "casque", garder: ["Casque"], refNoeud: "Casque_Audio_Coque", modeRef: "ecart", facteur: 1.0 },
-    cowboy: { fichier: "cowboy.glb", label: "Chapeau de cowboy", icone: "fa-solid fa-hat-cowboy", type: "chapeau", garder: ["ChapeauCowboy", "RubanChapeau"], refNoeud: "RubanChapeau", modeRef: "z", dy: 0.05 },
-    chapeauMelon: { fichier: "chapeauMelon.glb", label: "Chapeau melon", icone: "fa-solid fa-user-tie", type: "chapeau", garder: ["Chapeau_Melon"], refNoeud: "Chapeau_Melon_Ruban", modeRef: "z", dy: 0.05 },
-    chapeauMagicien: { fichier: "chapeauMagicien.glb", label: "Chapeau de magicien", icone: "fa-solid fa-hat-wizard", type: "chapeau", garder: ["ChapeauMagicien", "RubanChapeau"], refNoeud: "RubanChapeau", modeRef: "z", dy: 0.05 },
-    chapeauTerrain: { fichier: "chapeau terrain.glb", label: "Chapeau terrain", icone: "fa-solid fa-umbrella-beach", type: "chapeau", garder: ["ChapeauTerrain", "RubanChapeau"], refNoeud: "RubanChapeau", modeRef: "z", dy: 0.05 },
+    bonnet: { fichier: "bonnet.glb", label: "Bonnet de No\u00ebl", icone: "fa-solid fa-snowflake", type: "chapeau", garder: null, refNoeud: "BordureFourrure", modeRef: "z", facteur: 0.95, dy: 0.12 },
+    beret: { fichier: "beret.glb", label: "B\u00e9ret", icone: "fa-solid fa-graduation-cap", type: "chapeau", garder: ["Beret"], refNoeud: "Beret_Bandeau", modeRef: "z", facteur: 0.78, dy: -0.02 },
+    casquette: { fichier: "casquette.glb", label: "Casquette", icone: "fa-solid fa-baseball", type: "chapeau", garder: ["Bouton", "Calotte", "Visiere"], refNoeud: "Calotte", modeRef: "z", facteur: 0.95, dy: 0.12 },
+    casque: { fichier: "casque.glb", label: "Casque audio", icone: "fa-solid fa-headphones", type: "casque", garder: ["Casque"], refNoeud: "Casque_Audio_Coque", modeRef: "ecart", facteur: 1.05, dy: -0.01 },
+    cowboy: { fichier: "cowboy.glb", label: "Chapeau de cowboy", icone: "fa-solid fa-hat-cowboy", type: "chapeau", garder: ["ChapeauCowboy", "RubanChapeau"], refNoeud: "RubanChapeau", modeRef: "z", dy: 0.03 },
+    chapeauMelon: { fichier: "chapeauMelon.glb", label: "Chapeau melon", icone: "fa-solid fa-user-tie", type: "chapeau", garder: ["Chapeau_Melon"], refNoeud: "Chapeau_Melon_Ruban", modeRef: "z", dy: 0.08 },
+    chapeauMagicien: { fichier: "chapeauMagicien.glb", label: "Chapeau de magicien", icone: "fa-solid fa-hat-wizard", type: "chapeau", garder: ["ChapeauMagicien", "RubanChapeau"], refNoeud: "RubanChapeau", modeRef: "z", dy: 0.02 },
+    chapeauTerrain: { fichier: "chapeau terrain.glb", label: "Chapeau terrain", icone: "fa-solid fa-umbrella-beach", type: "chapeau", garder: ["ChapeauTerrain", "RubanChapeau"], refNoeud: "RubanChapeau", modeRef: "z", dy: 0.03 },
     lunettes: { fichier: "lunettes.glb", label: "Lunettes", icone: "fa-solid fa-glasses", type: "yeux", garder: null, refNoeud: "Lunettes_Verre", modeRef: "ecart", facteur: 1.0 },
     moustache: { fichier: "moustache.glb", label: "Moustache", icone: "fa-solid fa-smile", type: "nez", garder: null, refNoeud: null, modeRef: "x", facteur: 1.3 },
     barbe: { fichier: "barbe.glb", label: "Barbe", icone: "fa-solid fa-user", type: "menton", garder: null, refNoeud: null, modeRef: "barbe" },
-    vase: { fichier: "Vast.glb", label: "Vase", icone: "fa-solid fa-jar", type: "chapeau", garder: null, refNoeud: null, modeRef: "x", dy: 0.05 },
   };
 
   // ------------------------------------------------------------
@@ -260,6 +263,10 @@
       mode: entree.modeRef || "z",
       boites: [],
       ecart: 0,
+      // Modèle ENTIER (servira d'ancre : le point le plus bas du modèle).
+      centreModele: tout.getCenter(new THREE.Vector3()),
+      basModele: tout.min.y,
+      // Nœud de référence (donne l'échelle).
       centreRef: tout.getCenter(new THREE.Vector3()),
       tailleRef: tout.getSize(new THREE.Vector3()),
       basRef: tout.min.y,
@@ -594,21 +601,24 @@
 
     switch (entree.type) {
       case "chapeau": {
-        // Diamètre du nœud de référence (taille.z : les nœuds sont
-        // symétriques) = largeur de tête (tempes × 1.18) × facteur. Le bord
-        // bas du nœud se pose sur le haut du front (landmark 10) + dy.
+        // Échelle : diamètre du nœud de référence (taille.z : nœuds
+        // symétriques) = largeur de tête (tempes × 1.18) × facteur.
+        // Ancrage : le POINT LE PLUS BAS DU MODÈLE (bord de la visière, le
+        // ruban est plus haut que le bord qui descend autour de la tête)
+        // se place au haut du front (landmark 10) + dy — mesuré dans les
+        // .glb via scripts/mesure-glb.js, dy réglable à l'œil.
         s = (tempG.distanceTo(tempD) * 1.18 * R.facteur) / (info.tailleRef.z || 1);
         ancre = front.clone();
         ancre.y -= R.dy * hVisage;
-        refPoint = new THREE.Vector3(info.centreRef.x, info.basRef, info.centreRef.z);
+        refPoint = new THREE.Vector3(info.centreModele.x, info.basModele, info.centreModele.z);
         break;
       }
       case "casque": {
         // Les centres des coques (écart info.ecart en unités modèle) tombent
-        // sur les oreilles (234/454, hauteur d'oreille) ; l'arceau passe
-        // au-dessus du crâne.
+        // sur les oreilles (234/454) ; dy remonte/descend l'ensemble.
         s = (tempG.distanceTo(tempD) * R.facteur) / (info.ecart || 1);
         ancre = milieu(tempG, tempD);
+        ancre.y -= R.dy * hVisage;
         refPoint = info.centreRef.clone();
         break;
       }
