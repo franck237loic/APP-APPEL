@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plugin xmlns="http://apache.org/cordova/ns/plugins/1.0"
+        xmlns:android="http://schemas.android.com/apk/res/android"
+        id="cordova-plugin-native-call-media"
+        version="1.0.0">
+  <name>NativeCallMedia</name>
+  <description>LiveHost native camera, WebRTC and Face3D media pipeline.</description>
+  <license>MIT</license>
+
+  <js-module src="www/livehost.js" name="LiveHost">
+    <clobbers target="cordova.plugins.liveHost" />
+  </js-module>
+
+  <platform name="android">
+    <preference name="MEDIA3_VERSION" default="1.5.1" />
+    <preference name="WEBRTC_ANDROID_VERSION" default="144.7559.15" />
+    <preference name="OKHTTP_VERSION" default="4.12.0" />
+    <preference name="MLKIT_SEGMENTATION_VERSION" default="16.0.0-beta6" />
+
+    <config-file target="res/xml/config.xml" parent="/*">
+      <feature name="LiveHost">
+        <param name="android-package" value="com.furthermarket.livepip.LiveHost" />
+        <param name="onload" value="true" />
+      </feature>
+    </config-file>
+
+    <config-file target="AndroidManifest.xml" parent="/*">
+      <uses-permission android:name="android.permission.CAMERA" />
+      <uses-permission android:name="android.permission.RECORD_AUDIO" />
+      <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+      <uses-permission android:name="android.permission.INTERNET" />
+      <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    </config-file>
+
+    <source-file src="src/android/nativestreaming/LivePip.java" target-dir="src/com/furthermarket/livepip" />
+    <source-file src="src/android/nativestreaming/LiveHost.java" target-dir="src/com/furthermarket/livepip" />
+    <source-file src="src/android/nativestreaming/LHVideo.java" target-dir="src/com/furthermarket/livepip" />
+    <source-file src="src/android/nativestreaming/LHMs.java" target-dir="src/com/furthermarket/livepip" />
+    <source-file src="src/android/nativestreaming/LHAudio.java" target-dir="src/com/furthermarket/livepip" />
+    <source-file src="src/android/nativestreaming/LHDeepAR.java" target-dir="src/com/furthermarket/livepip" />
+    <source-file src="src/android/nativestreaming/LHFaceBetter.java" target-dir="src/com/furthermarket/livepip" />
+    <source-file src="src/android/nativestreaming/LHFace3D.java" target-dir="src/com/furthermarket/livepip" />
+
+    <framework src="androidx.media3:media3-exoplayer:$MEDIA3_VERSION" />
+    <framework src="androidx.media3:media3-exoplayer-hls:$MEDIA3_VERSION" />
+    <framework src="io.github.webrtc-sdk:android:$WEBRTC_ANDROID_VERSION" />
+    <framework src="com.squareup.okhttp3:okhttp:$OKHTTP_VERSION" />
+    <framework src="com.google.mlkit:segmentation-selfie:$MLKIT_SEGMENTATION_VERSION" />
+    <framework src="src/android/deepar.gradle" custom="true" type="gradleReference" />
+  </platform>
+
+  <platform name="ios">
+    <config-file target="config.xml" parent="/*">
+      <feature name="LiveHost">
+        <param name="ios-package" value="LiveHost" />
+        <param name="onload" value="true" />
+      </feature>
+    </config-file>
+
+    <header-file src="src/ios/nativestreaming/LiveHost.h" />
+    <source-file src="src/ios/nativestreaming/LiveHost.m" />
+    <header-file src="src/ios/nativestreaming/LivePip.h" />
+    <source-file src="src/ios/nativestreaming/LivePip.m" />
+    <header-file src="src/ios/nativestreaming/LHFace3D.h" />
+    <source-file src="src/ios/nativestreaming/LHFace3D.m" />
+    <header-file src="src/ios/nativestreaming/LHGuestCall.h" />
+    <source-file src="src/ios/nativestreaming/LHGuestCall.m" />
+    <header-file src="src/ios/nativestreaming/LHMsBridge.h" />
+    <source-file src="src/ios/nativestreaming/LHMsBridge.m" />
+
+    <framework src="AVFoundation.framework" />
+    <framework src="AVKit.framework" />
+    <framework src="CoreMedia.framework" />
+    <framework src="CoreVideo.framework" />
+    <framework src="CoreImage.framework" />
+    <framework src="SceneKit.framework" />
+    <framework src="Metal.framework" />
+    <framework src="MetalKit.framework" />
+    <framework src="Vision.framework" />
+    <framework src="WebKit.framework" />
+    <framework src="UniformTypeIdentifiers.framework" />
+
+    <podspec>
+      <config>
+        <source url="https://cdn.cocoapods.org/" />
+      </config>
+      <pods use-frameworks="true">
+        <pod name="WebRTC-lib" spec="153.0.0" />
+        <pod name="SocketRocket" spec="0.7.0" />
+        <pod name="MediaPipeTasksVision" spec="0.10.35" />
+      </pods>
+    </podspec>
+  </platform>
+</plugin>

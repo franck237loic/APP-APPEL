@@ -25,7 +25,7 @@ class CallManager {
 
   // Contraintes vidéo pour les appels 1-1 (PAS les réunions) : demander du
   // 720p/30 "ideal" (le navigateur s'adapte si la caméra ou le réseau
-  // ne suivent pas). Le pipeline 3D (objets3d.js) a besoin de ces pixels.
+  // ne suivent pas).
   static VIDEO_CONSTRAINTS_1_1 = {
     facingMode: "user",
     width: { ideal: 1280 },
@@ -1794,6 +1794,9 @@ button, [role="button"] { cursor: pointer; }
         <button class="group-header-btn" type="button" onclick="openGroupAddSheet()" aria-label="Ajouter un participant">
           <i class="fa-solid fa-user-plus"></i>
         </button>
+        <button class="group-header-btn group-only-video" type="button" onclick="ouvrirObjets3D()" aria-label="Objets 3D">
+          <i class="fa-solid fa-hat-wizard"></i>
+        </button>
       </div>
 
       <!-- Bandeau de partage d'\u00E9cran (rempli par applyScreenShareUI) -->
@@ -1884,6 +1887,13 @@ button, [role="button"] { cursor: pointer; }
   constructor() {
     this.myId = null;
     this.authToken = null; // Token d'authentification pour register-user
+    this.reservedBoutiqueIds = new Set(["BOUTIQUE-SOLEIL"]);
+    fetch(`${CallManager.HTTP_SERVER_URL}/api/boutiques`, { cache: "no-store" })
+      .then((response) => response.ok ? response.json() : {})
+      .then((boutiques) => {
+        Object.keys(boutiques).forEach((id) => this.reservedBoutiqueIds.add(id.toUpperCase()));
+      })
+      .catch((error) => console.warn("Chargement des boutiques réservées impossible:", error));
     this.targetUserId = null;
     // R\u00E9f\u00E9rence de connexion cordova-plugin-advanced-websocket (remplace
     // l'ancien objet natif WebSocket de cordova-plugin-websocket). Le plugin
@@ -1904,7 +1914,12 @@ button, [role="button"] { cursor: pointer; }
     this.push = null;
     this.peerConnection = null;
     this.localStream = null;
-    this.objet3DActif = null; // objet 3D choisi dans l'appel (clé du catalogue objets3d.js)
+    this.nativeCallMediaActive = false;
+    this.nativeCallMediaStarting = null;
+    this.nativeCallMediaGeneration = 0;
+    this.nativeCallPreviewActive = false;
+    this.nativeCallPreviewStarting = null;
+    this.objet3DActif = null;
     this.pendingCandidates = [];
     this.pendingOffer = null;
     this.currentCallId = null;
@@ -1912,6 +1927,8 @@ button, [role="button"] { cursor: pointer; }
     this.autoAcceptOnOffer = false;
     this.activeRTC = null;
     this.isMuted = false;
+    this.remoteMicMuted = false;
+    this.remoteCameraOff = false;
     this.isRestartingIce = false;
     this.timerInterval = null;
     this.vibrationTimer = null;
@@ -2546,7 +2563,7 @@ button, [role="button"] { cursor: pointer; }
 
         if (this.isVideoCall) {
           this.setCallingState(true);
-          this.startLocalPreview(true);
+          this.startIncomingVideoPreview();
         }
 
         await this.ensureConnectedAndFetchOffer();
@@ -2591,7 +2608,7 @@ button, [role="button"] { cursor: pointer; }
             this.showInterface(this.interfaceVideo);
             this.setCallingState(true);
             this.setIncomingVideoState(true);
-            this.startLocalPreview(true);
+            this.startIncomingVideoPreview();
             this.updateStatus("Appel vid\u00E9o entrant...");
             this.startVibration();
           } else {
@@ -3613,6 +3630,15 @@ button, [role="button"] { cursor: pointer; }
       return;
     }
 
+    // Voix boutique : les identifiants réservés (BOUTIQUE-*) déclenchent
+    // l'assistante vocale (TTS) au lieu d'un appel WebRTC classique.
+    const normalizedTargetId = targetId.trim().toUpperCase();
+    const isReservedBoutique = !video && this.reservedBoutiqueIds.has(normalizedTargetId);
+    if (isReservedBoutique && typeof window.startBoutiqueCall === "function") {
+      window.startBoutiqueCall(normalizedTargetId);
+      return;
+    }
+
     this.cleanCallState();
     this.targetUserId = targetId;
     this.isVideoCall = video;
@@ -3660,6 +3686,14 @@ button, [role="button"] { cursor: pointer; }
   };
 
   handleCallAnswered = async (data) => {
+    // Prise en main humaine : si l'assistante vocale boutique est active,
+    // l'arrêter proprement avant de basculer sur l'appel réel.
+    if (
+      window.__boutiqueCallActive &&
+      typeof window.stopBoutiqueForHumanTakeover === "function"
+    ) {
+      await window.stopBoutiqueForHumanTakeover();
+    }
     console.log("\uD83D\uDCDE Appel accept\u00E9 par le destinataire - signalingState:", this.peerConnection?.signalingState);
     if (!this.peerConnection) return;
     if (!data.answer) {
@@ -4015,7 +4049,7 @@ button, [role="button"] { cursor: pointer; }
       this.showInterface(this.interfaceVideo);
       this.setCallingState(true);
       this.setIncomingVideoState(true);
-      this.startLocalPreview(true);
+      this.startIncomingVideoPreview();
       this.startVibration();
       // Afficher les contr\u00F4les pendant l'\u00E9tat incoming (boutons accepter/refuser)
       this.showControls();
@@ -4075,6 +4109,7 @@ button, [role="button"] { cursor: pointer; }
       return;
     }
 
+    const acceptStartedAt = performance.now();
     try {
       this.updateStatus("Connexion \u00E0 l'appel...");
 
@@ -4084,7 +4119,10 @@ button, [role="button"] { cursor: pointer; }
       // pour \u00E9viter les probl\u00E8mes de r\u00E9utilisation de stream sans piste vid\u00E9o
       if (this.isVideoCall) {
         // Forcer la cr\u00E9ation d'un nouveau stream vid\u00E9o
-        this.localStream = null; // Nettoyer l'ancien stream
+        if (this.localStream && !this.localStream._lhNative) {
+          this.localStream.getTracks().forEach((track) => track.stop());
+          this.localStream = null;
+        }
         await this.initMediaAndPeer(true); // true: cr\u00E9er un nouveau stream avec vid\u00E9o
       } else {
         await this.initMediaAndPeer();
@@ -4111,6 +4149,9 @@ button, [role="button"] { cursor: pointer; }
         targetId: this.targetUserId,
         answer: answer,
       });
+      console.info(
+        `[APPEL] Réponse vidéo préparée en ${Math.round(performance.now() - acceptStartedAt)} ms`,
+      );
 
       this.startTimer();
       this.pendingOffer = null;
@@ -4179,7 +4220,10 @@ button, [role="button"] { cursor: pointer; }
       if (this.isVideoCall) {
         console.log("\uD83D\uDCDE [iOS] answerIncomingCall - isVideoCall:", this.isVideoCall, "localStream existe:", !!this.localStream);
         // Forcer la cr\u00E9ation d'un nouveau stream vid\u00E9o
-        this.localStream = null; // Nettoyer l'ancien stream
+        if (this.localStream && !this.localStream._lhNative) {
+          this.localStream.getTracks().forEach((track) => track.stop());
+          this.localStream = null;
+        }
         await this.initMediaAndPeer(true); // true: cr\u00E9er un nouveau stream avec vid\u00E9o
       } else {
         await this.initMediaAndPeer(false); // false: attacher pistes apr\u00E8s setRemoteDescription
@@ -4280,6 +4324,316 @@ button, [role="button"] { cursor: pointer; }
    3. FLUX MEDIA & WEBRTC
 ========================================================= */
 
+    nativeCallMediaSupported = () => {
+      const platform = window.cordova && window.cordova.platformId;
+      const host = window.cordova && window.cordova.plugins && window.cordova.plugins.liveHost;
+      return (
+        (platform === "android" || platform === "ios") &&
+        !!host &&
+        typeof host.startPreview === "function" &&
+        typeof host.stopPreview === "function" &&
+        typeof host.callStart === "function" &&
+        typeof host.callStop === "function" &&
+        typeof host.msTrack === "function" &&
+        typeof host.msBindVideo === "function" &&
+        typeof window.LHMsPeerConnection === "function" &&
+        typeof window.LHMsStream === "function"
+      );
+    };
+
+    setNativeCallMediaUi = (active) => {
+      const styleId = "native-call-media-styles";
+      let style = document.getElementById(styleId);
+      if (active) {
+        if (!style) {
+          style = document.createElement("style");
+          style.id = styleId;
+          style.textContent = `
+            html.native-call-media-active,
+            body.native-call-media-active,
+            body.native-call-media-active #interface-3,
+            body.native-call-media-active #interface-4,
+            body.native-call-media-active .group-call-view,
+            body.native-call-media-active .group-call-container,
+            body.native-call-media-active .video-call-container,
+            body.native-call-media-active .video-call-view,
+            body.native-call-media-active #group-grid,
+            body.native-call-media-active .remote-video-placeholder {
+              background: transparent !important;
+            }
+            body.native-call-media-active > .home-shell {
+              display: none !important;
+            }
+            body.native-call-media-active .local-video-wrapper {
+              opacity: 0 !important;
+            }
+            body.native-call-media-active .video-call-container.calling .local-video-wrapper {
+              pointer-events: none !important;
+            }
+            body.native-call-media-active .video-call-container.calling .remote-video-placeholder {
+              display: none !important;
+            }
+            body.native-call-media-active #local-video,
+            body.native-call-media-active #remote-video,
+            body.native-call-media-active .group-tile video {
+              opacity: 0 !important;
+            }
+            body.native-call-media-active .group-tile {
+              background: transparent !important;
+            }
+          `;
+          document.head.appendChild(style);
+        }
+        document.documentElement.classList.add("native-call-media-active");
+        document.body.classList.add("native-call-media-active");
+        return;
+      }
+
+      document.documentElement.classList.remove("native-call-media-active");
+      document.body.classList.remove("native-call-media-active");
+      if (style) style.remove();
+    };
+
+    startNativeCallPreview = async () => {
+      if (!this.nativeCallMediaSupported()) {
+        throw new Error("L’aperçu caméra natif n’est pas disponible sur cet appareil.");
+      }
+      if (this.nativeCallMediaActive || this.nativeCallPreviewActive) return;
+      if (this.nativeCallPreviewStarting) return this.nativeCallPreviewStarting;
+
+      let previewPromise;
+      previewPromise = Promise.resolve()
+        .then(async () => {
+          const host = window.cordova.plugins.liveHost;
+          await new Promise((resolve, reject) => {
+            host.startPreview(this.isFrontCamera ? "user" : "environment", resolve, reject);
+          });
+          this.nativeCallPreviewActive = true;
+          this.setNativeCallMediaUi(true);
+          this.showLocalVideoPlaceholder(false);
+        })
+        .finally(() => {
+          if (this.nativeCallPreviewStarting === previewPromise) {
+            this.nativeCallPreviewStarting = null;
+          }
+        });
+      this.nativeCallPreviewStarting = previewPromise;
+      return previewPromise;
+    };
+
+    startNativeCallMedia = async () => {
+      if (!this.nativeCallMediaSupported()) {
+        throw new Error("Le moteur vidéo natif n'est pas disponible sur cet appareil.");
+      }
+      if (this.nativeCallMediaActive) return this.localStream;
+      if (this.nativeCallMediaStarting) return this.nativeCallMediaStarting;
+
+      const generation = ++this.nativeCallMediaGeneration;
+      let startPromise;
+      startPromise = Promise.resolve().then(async () => {
+        const host = window.cordova.plugins.liveHost;
+        if (this.localStream && !this.localStream._lhNative) {
+          this.localStream.getTracks().forEach((track) => track.stop());
+          this.localStream = null;
+        }
+
+        let previewStarted = false;
+        let callStarted = false;
+        const ensureCurrent = () => {
+          if (generation !== this.nativeCallMediaGeneration) {
+            const error = new Error("Initialisation du média natif annulée.");
+            error.name = "AbortError";
+            throw error;
+          }
+        };
+        try {
+          ensureCurrent();
+          if (this.nativeCallPreviewStarting) {
+            await this.nativeCallPreviewStarting;
+            ensureCurrent();
+          }
+          await new Promise((resolve, reject) => {
+            host.startPreview(this.isFrontCamera ? "user" : "environment", resolve, reject);
+          });
+          previewStarted = true;
+          ensureCurrent();
+          await new Promise((resolve, reject) => host.callStart(resolve, reject));
+          callStarted = true;
+          this.nativeCallPreviewActive = false;
+          ensureCurrent();
+
+          const tracks = [
+            host.msTrack("audio"),
+            host.msTrack("video"),
+          ];
+          this.localStream = new window.LHMsStream(tracks);
+          this.localStream._lhNative = true;
+          if (this.objet3DActif) {
+            await new Promise((resolve, reject) => {
+              host.face3d({ model: this.objet3DActif }, resolve, reject);
+            });
+          }
+          ensureCurrent();
+          this.nativeCallMediaActive = true;
+          this.setNativeCallMediaUi(true);
+          this.updateNativeCallRoom();
+          return this.localStream;
+        } catch (error) {
+          const cancelled = generation !== this.nativeCallMediaGeneration;
+          if (callStarted) {
+            try {
+              await new Promise((resolve, reject) => host.callStop(resolve, reject));
+            } catch (stopError) {
+              console.error("Échec de l’arrêt de l’appel natif :", stopError);
+            }
+          }
+          if (previewStarted) {
+            try {
+              await new Promise((resolve, reject) => host.stopPreview(resolve, reject));
+            } catch (stopError) {
+              console.error("Échec du nettoyage de l'aperçu natif :", stopError);
+            }
+            this.nativeCallPreviewActive = false;
+          }
+          this.nativeCallMediaActive = false;
+          this.localStream = null;
+          this.setNativeCallMediaUi(false);
+          if (cancelled) {
+            const cancellation = new Error("Initialisation du média natif annulée.");
+            cancellation.name = "AbortError";
+            throw cancellation;
+          }
+          throw error;
+        } finally {
+          if (this.nativeCallMediaStarting === startPromise) {
+            this.nativeCallMediaStarting = null;
+          }
+        }
+      });
+      this.nativeCallMediaStarting = startPromise;
+      return startPromise;
+    };
+
+    stopNativeCallMedia = async () => {
+      const starting = this.nativeCallMediaStarting;
+      const previewStarting = this.nativeCallPreviewStarting;
+      this.nativeCallMediaGeneration += 1;
+      this.nativeCallMediaStarting = null;
+      const host = window.cordova.plugins.liveHost;
+      if (!this.nativeCallMediaActive) {
+        if (starting) {
+          try {
+            await starting;
+          } catch (error) {
+            if (error.name !== "AbortError") throw error;
+          }
+        }
+        if (previewStarting) {
+          try {
+            await previewStarting;
+          } catch (error) {
+            console.error("Échec du préchauffage caméra natif :", error);
+          }
+        }
+        this.setNativeCallMediaUi(false);
+        if (this.nativeCallPreviewActive) {
+          this.nativeCallPreviewActive = false;
+          await new Promise((resolve, reject) => host.stopPreview(resolve, reject));
+        }
+        return;
+      }
+
+      this.nativeCallMediaActive = false;
+      this.nativeCallPreviewActive = false;
+      this.setNativeCallMediaUi(false);
+      let cleanupError = null;
+      try {
+        await new Promise((resolve, reject) => host.callStop(resolve, reject));
+      } catch (error) {
+        cleanupError = error;
+      }
+      try {
+        await new Promise((resolve, reject) => host.stopPreview(resolve, reject));
+      } catch (error) {
+        if (cleanupError) {
+          console.error("Échec de l’arrêt de l’aperçu natif :", error);
+        } else {
+          cleanupError = error;
+        }
+      }
+      if (cleanupError) throw cleanupError;
+    };
+
+    updateNativeCallRoom = () => {
+      if (!this.nativeCallMediaActive) return;
+      const host = window.cordova.plugins.liveHost;
+      if (this.groupRoomId && !this.groupIsMeeting && !this.groupDowngradingToOneToOne) {
+        const bounds = (element) => {
+          if (!element) return undefined;
+          const rect = element.getBoundingClientRect();
+          return [
+            Math.round((rect.left / Math.max(1, window.innerWidth)) * 480),
+            Math.round((rect.top / Math.max(1, window.innerHeight)) * 854),
+            Math.round((rect.width / Math.max(1, window.innerWidth)) * 480),
+            Math.round((rect.height / Math.max(1, window.innerHeight)) * 854),
+          ];
+        };
+        const ids = Array.from(this.groupTiles.keys());
+        const rosterIds = this.groupRoster
+          .filter((item) => item.userId === this.myId || item.state === "JOINED")
+          .map((item) => item.userId);
+        const visibleIds = ids.length ? ids : rosterIds;
+        const participants = visibleIds.slice(0, 6).map((id) => {
+          const local = id === this.myId;
+          const roster = this.groupRoster.find((item) => item.userId === id);
+          const state = this.groupPeerStates.get(id) || {};
+          const participant = {
+            id,
+            name: local ? "Vous" : (roster && roster.name) || id,
+            cam: local ? !this.groupIsCamOff : !state.camOff,
+            mic: local ? !this.groupIsMuted : !state.micMuted,
+          };
+          const rect = bounds(this.groupTiles.get(id));
+          if (rect) participant.rect = rect;
+          return participant;
+        });
+        host.callRoom(participants.slice(0, 6), this.myId || "local");
+        return;
+      }
+
+      if (!this.targetUserId) return;
+      const bounds = (element, fallback) => {
+        if (!element) return fallback;
+        const rect = element.getBoundingClientRect();
+        if (rect.width < 2 || rect.height < 2) return fallback;
+        const width = Math.max(1, window.innerWidth);
+        const height = Math.max(1, window.innerHeight);
+        return [
+          Math.round((rect.left / width) * 480),
+          Math.round((rect.top / height) * 854),
+          Math.round((rect.width / width) * 480),
+          Math.round((rect.height / height) * 854),
+        ];
+      };
+      const remoteVideo = document.getElementById("remote-video");
+      const localVideo = document.getElementById("local-video");
+      const localContainer = localVideo && (localVideo.closest(".local-video-wrapper") || localVideo.parentElement);
+      const fullRect = [0, 0, 480, 854];
+      const pipRect = [350, 24, 110, 196];
+      const localRect = bounds(this.videosSwapped ? remoteVideo : localContainer, this.videosSwapped ? fullRect : pipRect);
+      const remoteRect = bounds(this.videosSwapped ? localContainer : remoteVideo, this.videosSwapped ? pipRect : fullRect);
+      host.callRoom([
+        {
+          id: this.targetUserId,
+          name: this.targetUserId,
+          cam: !this.remoteCameraOff,
+          mic: !this.remoteMicMuted,
+          rect: remoteRect,
+        },
+        { id: this.myId || "local", name: "Vous", cam: !this.isCameraOff, mic: !this.isMuted, rect: localRect },
+      ], this.myId || "local");
+    };
+
   attachLocalTracksToPeer = () => {
     if (!this.peerConnection || !this.localStream) return;
     // Idempotent : re-ajouter une piste d\u00E9j\u00E0 envoy\u00E9e l\u00E8ve InvalidAccessError (WebKit/iOS),
@@ -4294,11 +4648,28 @@ button, [role="button"] { cursor: pointer; }
 
   initMediaAndPeer = async (attachTracksNow = true) => {
     try {
+      const mobileVideoCall =
+        this.isVideoCall &&
+        window.cordova &&
+        (window.cordova.platformId === "android" ||
+          window.cordova.platformId === "ios");
+      if (mobileVideoCall && !this.nativeCallMediaSupported()) {
+        throw new Error("Le moteur vidéo natif est indisponible sur cet appareil.");
+      }
+      const useNativeMedia =
+        this.nativeCallMediaActive ||
+        mobileVideoCall;
       // Configuration de l'impl\u00E9mentation WebRTC
       this.activeRTC = {
         getUserMedia: (c) => navigator.mediaDevices.getUserMedia(c),
-        PeerConnection: window.RTCPeerConnection,
-        SessionDescription: window.RTCSessionDescription,
+        PeerConnection: useNativeMedia
+          ? window.LHMsPeerConnection
+          : window.RTCPeerConnection,
+        SessionDescription: useNativeMedia
+          ? function (description) {
+              return { type: description.type, sdp: description.sdp };
+            }
+          : window.RTCSessionDescription,
         IceCandidate: window.RTCIceCandidate,
       };
 
@@ -4308,6 +4679,13 @@ button, [role="button"] { cursor: pointer; }
       }
 
       // R\u00E9utiliser localStream s'il existe d\u00E9j\u00E0 (cr\u00E9\u00E9 par startLocalPreview)
+      if (useNativeMedia) {
+        await this.startNativeCallMedia();
+        if (!this.nativeCallMediaActive) {
+          throw new Error("Initialisation du média natif annulée.");
+        }
+      }
+
       if (!this.localStream) {
         this.localStream = await this.activeRTC.getUserMedia({
           audio: {
@@ -4321,9 +4699,11 @@ button, [role="button"] { cursor: pointer; }
 
       if (this.isVideoCall) {
         this.applyVideoLayout(this.videosSwapped);
-        // Précharger MediaPipe + les .glb pendant l'appel (idle), pour ne
-        // pas télécharger ~14 Mo au premier choix d'un objet 3D.
-        if (window.Objets3D && typeof window.Objets3D.precharger === "function") {
+        if (
+          !useNativeMedia &&
+          window.Objets3D &&
+          typeof window.Objets3D.precharger === "function"
+        ) {
           window.Objets3D.precharger();
         }
       }
@@ -4427,6 +4807,23 @@ button, [role="button"] { cursor: pointer; }
 
       this.peerConnection.ontrack = async (event) => {
         console.log("\uD83D\uDD0A/\uD83D\uDCF9 ontrack d\u00E9clench\u00E9 \u2014 kind:", event.track.kind);
+
+        if (this.nativeCallMediaActive) {
+          if (event.track.kind === "video" && this.targetUserId) {
+            await window.cordova.plugins.liveHost.msBindVideo(
+              event.track,
+              this.targetUserId,
+            );
+            this.updateNativeCallRoom();
+            this.setCallingState(false);
+            this.setIncomingVideoState(false);
+            this.showControls();
+            this.resetIncomingCameraToggleUI();
+            const placeholder = document.querySelector(".remote-video-placeholder");
+            if (placeholder) placeholder.classList.add("hidden");
+          }
+          return;
+        }
 
         const stream =
           event.streams && event.streams[0]
@@ -4678,7 +5075,10 @@ showLocalStorageOnScreen = () => {
 
     try {
       const IceCandidate = this.activeRTC ? this.activeRTC.IceCandidate : RTCIceCandidate;
-      await this.peerConnection.addIceCandidate(new IceCandidate(data.candidate));
+      const candidate = this.nativeCallMediaActive
+        ? data.candidate
+        : new IceCandidate(data.candidate);
+      await this.peerConnection.addIceCandidate(candidate);
     } catch (error) {
       const errData = this.serializeError(error);
       this.logToScreen(`\u274C ${errData.name} (code:${errData.code}) \u2014 ${errData.message}`);
@@ -4693,7 +5093,7 @@ showLocalStorageOnScreen = () => {
       for (const candidate of this.pendingCandidates) {
         try {
           await this.peerConnection.addIceCandidate(
-            new IceCandidate(candidate),
+            this.nativeCallMediaActive ? candidate : new IceCandidate(candidate),
           );
         } catch (e) {}
       }
@@ -4882,14 +5282,30 @@ showLocalStorageOnScreen = () => {
   cleanCallState = () => {
     this.clearNativeCallNotification();
 
-    // Libérer le pipeline objets 3D s'il tourne (sinon sa boucle d'animation
-    // et sa piste canvas resteraient actives en arrière-plan).
-    if (window.Objets3D && window.Objets3D.estActif()) window.Objets3D.desactiver();
+    if (window.Objets3D && window.Objets3D.estActif()) {
+      const sourceTrack = window.Objets3D.pisteSource();
+      window.Objets3D.desactiver();
+      if (sourceTrack && !this.localStream?.getTracks().includes(sourceTrack)) {
+        sourceTrack.stop();
+      }
+    }
     this.objet3DActif = null;
 
     if (this.localStream) {
       this.localStream.getTracks().forEach((track) => track.stop());
       this.localStream = null;
+    }
+    if (
+      this.nativeCallMediaActive ||
+      this.nativeCallMediaStarting ||
+      this.nativeCallPreviewActive ||
+      this.nativeCallPreviewStarting
+    ) {
+      this.stopNativeCallMedia().catch((error) => {
+        console.error("Échec de l’arrêt du média natif :", error);
+      });
+    } else {
+      this.setNativeCallMediaUi(false);
     }
 
     const localVideo = document.getElementById("local-video");
@@ -4936,6 +5352,8 @@ showLocalStorageOnScreen = () => {
     this.isVideoCall = false;
     this.isCameraOff = false;
     this.isMuted = false;
+    this.remoteMicMuted = false;
+    this.remoteCameraOff = false;
     this.isScreenSharing = false;
     this.screenStream = null;
     this._cameraTrackBackup = null;
@@ -5019,15 +5437,19 @@ showLocalStorageOnScreen = () => {
   // serveur, voir serveurios.js). Chaque camp affiche un badge quand SON correspondant est
   // coup\u00E9 \u2014 ind\u00E9pendant de son propre \u00E9tat de micro.
   handleRemoteMicState = (data) => {
+    this.remoteMicMuted = !!data.muted;
     document.querySelectorAll(".js-remote-mute-badge").forEach((badge) => {
       badge.classList.toggle("show", !!data.muted);
     });
+    this.updateNativeCallRoom();
   };
 
   handleRemoteCameraState = (data) => {
+    this.remoteCameraOff = !!data.cameraOff;
     document.querySelectorAll(".js-remote-camera-badge").forEach((badge) => {
       badge.classList.toggle("show", !!data.cameraOff);
     });
+    this.updateNativeCallRoom();
   };
 
   // Avertit l'autre partie d'une coupure/r\u00E9activation de SA cam\u00E9ra (m\u00EAme m\u00E9canisme que
@@ -5607,21 +6029,45 @@ showLocalStorageOnScreen = () => {
   // l'interlocuteur est remplac\u00E9e \u00E0 chaud (replaceTrack) : pas de ren\u00E9gociation SDP.
   switchCamera = async () => {
     if (this.isSwitchingCamera || !this.localStream) return;
-    const oldTrack = this.localStream.getVideoTracks()[0];
-    if (!oldTrack) return;
-
-    // Objet 3D actif : on le retire AVANT la bascule (il a remplacé la piste
-    // caméra dans localStream, donc "oldTrack" serait la piste canvas) puis
-    // on le réapplique sur la nouvelle caméra à la fin.
-    const objetARetablir = this.objet3DActif;
-    if (objetARetablir) {
-      try { await this.appliquerObjet3D(null); }
-      catch (e) { console.warn("[OBJETS3D] retrait avant bascule caméra", e); }
-    }
-
     const button = document.getElementById("btn-switch-camera");
     this.isSwitchingCamera = true;
     if (button) button.disabled = true;
+
+    if (this.nativeCallMediaActive) {
+      try {
+        const facing = await new Promise((resolve, reject) => {
+          window.cordova.plugins.liveHost.flip(resolve, reject);
+        });
+        this.isFrontCamera = facing === "user";
+        this.updateNativeCallRoom();
+      } catch (error) {
+        console.error("Échec du changement de caméra natif :", error);
+        this.showCallToast("Impossible de changer de caméra");
+      } finally {
+        this.isSwitchingCamera = false;
+        if (button) button.disabled = false;
+      }
+      return;
+    }
+
+    const objetARetablir = this.objet3DActif;
+    if (objetARetablir) {
+      try {
+        await this.appliquerObjet3D(null);
+      } catch (error) {
+        console.warn("[OBJETS3D] Retrait avant bascule caméra impossible", error);
+        this.showCallToast("Impossible de retirer l’objet 3D");
+        this.isSwitchingCamera = false;
+        if (button) button.disabled = false;
+        return;
+      }
+    }
+    const oldTrack = this.localStream.getVideoTracks()[0];
+    if (!oldTrack) {
+      this.isSwitchingCamera = false;
+      if (button) button.disabled = false;
+      return;
+    }
 
     const openCamera = async (front) => {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -5678,106 +6124,119 @@ showLocalStorageOnScreen = () => {
       cordova.plugins.iosrtc.refreshVideos();
     }
 
+    if (objetARetablir && newTrack) {
+      try {
+        await this.appliquerObjet3D(objetARetablir);
+      } catch (error) {
+        console.warn("[OBJETS3D] Réapplication après bascule caméra impossible", error);
+      }
+    }
     this.isSwitchingCamera = false;
     if (button) button.disabled = false;
-
-    // Réapplique l'objet 3D choisi sur la nouvelle caméra (source changée).
-    if (objetARetablir) {
-      try { await this.appliquerObjet3D(objetARetablir); }
-      catch (e) { console.warn("[OBJETS3D] réapplication après bascule caméra", e); }
-    }
   };
-
-  // ============================================================
-  // OBJETS 3D (accessoires .glb sur la tête) — voir js/objets3d.js
-  // ============================================================
-  // Principe : quand un objet est choisi, la piste caméra PUBLIÉE est
-  // remplacée à chaud (replaceTrack, comme switchCamera) par une piste
-  // "canvas" qui contient la vidéo + l'objet 3D collé au bon endroit. La
-  // piste caméra d'origine n'est PAS arrêtée : elle devient la source du
-  // pipeline et est remise dans localStream à la désactivation.
-  // Le bouton Caméra existant continue de fonctionner : il coupe la piste
-  // publiée (celle du canvas) et objets3d.js répercute sur la vraie caméra
-  // (extinction de la LED incluse). L'aperçu local suit automatiquement :
-  // applyVideoLayout attache la piste de localStream, qui EST la piste traitée.
 
   ouvrirObjets3D = () => {
     if (!window.Objets3D) {
       this.showCallToast("Objets 3D indisponibles");
       return;
     }
-    window.Objets3D.afficherSelection(this.objet3DActif || null, (choix) => {
-      this.appliquerObjet3D(choix).catch((e) => console.error("[OBJETS3D]", e));
+    window.Objets3D.afficherSelection(this.objet3DActif, (choix) => {
+      this.appliquerObjet3D(choix).catch((error) => {
+        console.error("[OBJETS3D] Erreur d’activation", error);
+        this.showCallToast("Impossible de charger l’objet 3D");
+      });
     });
   };
 
   appliquerObjet3D = async (nomObjet) => {
-    if (!window.Objets3D || !this.localStream) return;
+    if (!this.localStream) return;
+    if (this.nativeCallMediaActive) {
+      const groupVideoActive =
+        !!this.groupRoomId &&
+        this.groupIsVideo &&
+        !this.groupDowngradingToOneToOne;
+      const videoCallActive = this.isVideoCall || groupVideoActive;
+      const cameraOff = groupVideoActive ? this.groupIsCamOff : this.isCameraOff;
+      if (nomObjet && (!videoCallActive || cameraOff || this.isScreenSharing)) {
+        this.showCallToast(
+          !videoCallActive
+            ? "Disponible en appel vidéo"
+            : cameraOff
+              ? "Activez la caméra d’abord"
+              : "Désactivez le partage d’écran d’abord",
+        );
+        return;
+      }
+      await new Promise((resolve, reject) => {
+        window.cordova.plugins.liveHost.face3d(
+          { model: nomObjet || "" },
+          resolve,
+          reject,
+        );
+      });
+      this.objet3DActif = nomObjet || null;
+      this.showCallToast(nomObjet ? "Objet 3D activé" : "Objet retiré");
+      return;
+    }
+    if (!window.Objets3D) return;
     const videoSender = this.peerConnection
-      ? this.peerConnection.getSenders().find((s) => s.track && s.track.kind === "video")
+      ? this.peerConnection.getSenders().find((sender) => sender.track && sender.track.kind === "video")
       : null;
 
-    // --- Désactivation ("Aucun objet") : restituer la caméra brute ---
     if (!nomObjet) {
       if (!window.Objets3D.estActif()) {
         this.objet3DActif = null;
         return;
       }
-      const camTrack = window.Objets3D.pisteSource();
-      const ancienne = this.localStream.getVideoTracks()[0] || null;
-      if (videoSender && camTrack) {
-        try { await videoSender.replaceTrack(camTrack); }
-        catch (e) { console.warn("[OBJETS3D] restauration caméra impossible", e); }
-      }
-      if (ancienne) this.localStream.removeTrack(ancienne);
-      window.Objets3D.desactiver(); // stoppe la piste canvas (plus utilisée)
-      if (camTrack) this.localStream.addTrack(camTrack);
+      const cameraTrack = window.Objets3D.pisteSource();
+      const processedTrack = this.localStream.getVideoTracks()[0] || null;
+      if (videoSender && cameraTrack) await videoSender.replaceTrack(cameraTrack);
+      if (processedTrack) this.localStream.removeTrack(processedTrack);
+      window.Objets3D.desactiver();
+      if (cameraTrack) this.localStream.addTrack(cameraTrack);
       this.objet3DActif = null;
       this.applyVideoLayout(this.videosSwapped);
-      this.showCallToast("Objet retir\u00e9");
+      this.showCallToast("Objet retiré");
       return;
     }
 
-    // --- Activation / changement d'objet ---
     if (!this.isVideoCall) {
-      this.showCallToast("Disponible en appel vid\u00e9o");
+      this.showCallToast("Disponible en appel vidéo");
       return;
     }
     if (this.isScreenSharing) {
-      this.showCallToast("D\u00e9sactivez le partage d'\u00e9cran d'abord");
+      this.showCallToast("Désactivez le partage d’écran d’abord");
       return;
     }
     if (this.isCameraOff) {
-      this.showCallToast("Activez la cam\u00e9ra d'abord");
+      this.showCallToast("Activez la caméra d’abord");
       return;
     }
-    let camTrack = this.localStream.getVideoTracks()[0] || null;
-    // Objet déjà actif : la piste vidéo de localStream est l'ancienne piste
-    // canvas → la vraie caméra est dans le pipeline de objets3d.js.
-    if (window.Objets3D.estActif()) camTrack = window.Objets3D.pisteSource() || camTrack;
-    if (!camTrack) {
-      this.showCallToast("Cam\u00e9ra indisponible");
+
+    let cameraTrack = this.localStream.getVideoTracks()[0] || null;
+    if (window.Objets3D.estActif()) cameraTrack = window.Objets3D.pisteSource() || cameraTrack;
+    if (!cameraTrack) {
+      this.showCallToast("Caméra indisponible");
       return;
     }
-    this.showCallToast("Pr\u00e9paration de l'objet\u2026");
-    let piste;
-    try {
-      piste = await window.Objets3D.appliquer(camTrack, nomObjet);
-    } catch (e) {
-      console.error("[OBJETS3D] \u00e9chec de l'activation", e);
-      this.showCallToast("Impossible de charger l'objet 3D");
+
+    this.showCallToast("Préparation de l’objet…");
+    const processedTrack = await window.Objets3D.appliquer(cameraTrack, nomObjet);
+    if (!this.localStream || cameraTrack.readyState !== "live") {
+      window.Objets3D.desactiver();
       return;
     }
-    const ancienne = this.localStream.getVideoTracks()[0];
-    if (videoSender && videoSender.track !== piste) {
-      try { await videoSender.replaceTrack(piste); }
-      catch (e) { console.warn("[OBJETS3D] replaceTrack impossible", e); }
+    const previousTrack = this.localStream.getVideoTracks()[0] || null;
+    if (videoSender && videoSender.track !== processedTrack) {
+      await videoSender.replaceTrack(processedTrack);
     }
-    if (ancienne && ancienne !== piste) this.localStream.removeTrack(ancienne);
-    if (!this.localStream.getVideoTracks().includes(piste)) this.localStream.addTrack(piste);
+    if (previousTrack && previousTrack !== processedTrack) this.localStream.removeTrack(previousTrack);
+    if (!this.localStream.getVideoTracks().includes(processedTrack)) {
+      this.localStream.addTrack(processedTrack);
+    }
     this.objet3DActif = nomObjet;
     this.applyVideoLayout(this.videosSwapped);
-    this.showCallToast("Objet activ\u00e9");
+    this.showCallToast("Objet activé");
   };
 
   updateCameraIcon = () => {
@@ -6048,6 +6507,10 @@ showLocalStorageOnScreen = () => {
   };
 
   startGroupScreenShare = async () => {
+    if (this.nativeCallMediaActive) {
+      this.showCallToast("Partage d’écran indisponible avec le flux natif");
+      return;
+    }
     if (!this.canStartScreenShare()) return;
     try {
       // Le passage audio -> vid\u00E9o est explicite : demander la cam\u00E9ra avant le partage.
@@ -6529,6 +6992,10 @@ showLocalStorageOnScreen = () => {
   };
 
   toggleScreenShare = () => {
+    if (this.nativeCallMediaActive) {
+      this.showCallToast("Partage d’écran indisponible avec le flux natif");
+      return;
+    }
     if (this.isScreenSharing) {
       this.stopScreenShare();
     } else {
@@ -6663,6 +7130,7 @@ showLocalStorageOnScreen = () => {
     if (container) {
       container.classList.toggle("calling", isCalling);
     }
+    this.updateNativeCallRoom();
   };
 
   setIncomingVideoState = (isIncoming) => {
@@ -6671,6 +7139,26 @@ showLocalStorageOnScreen = () => {
     if (container) {
       container.classList.toggle("incoming", isIncoming);
       console.log("\uD83C\uDFAC Classes apr\u00E8s toggle:", container.className);
+    }
+  };
+
+  startIncomingVideoPreview = async () => {
+    const previewStartedAt = performance.now();
+    try {
+      if (this.nativeCallMediaSupported()) {
+        this.isCameraOff = false;
+        this.updateCameraIcon();
+        this.updateIncomingCameraToggleUI(true);
+        await this.startNativeCallPreview();
+        console.info(
+          `[APPEL] Aperçu caméra natif prêt en ${Math.round(performance.now() - previewStartedAt)} ms`,
+        );
+        return;
+      }
+      await this.startLocalPreview(true);
+    } catch (error) {
+      console.error("Échec du démarrage de l’aperçu vidéo entrant :", error);
+      this.showLocalVideoPlaceholder(true);
     }
   };
 
@@ -6715,6 +7203,14 @@ showLocalStorageOnScreen = () => {
   };
 
   toggleIncomingCamera = () => {
+    if (this.nativeCallPreviewActive) {
+      const enabled = this.isCameraOff;
+      this.isCameraOff = !enabled;
+      window.cordova.plugins.liveHost.setCameraEnabled(enabled);
+      this.updateIncomingCameraToggleUI(enabled);
+      this.showLocalVideoPlaceholder(!enabled);
+      return;
+    }
     if (!this.localStream) return;
 
     const videoTrack = this.localStream.getVideoTracks()[0];
@@ -6875,6 +7371,7 @@ showLocalStorageOnScreen = () => {
     if (this.isIOS() && window.cordova && cordova.plugins && cordova.plugins.iosrtc) {
       setTimeout(() => cordova.plugins.iosrtc.refreshVideos(), 350);
     }
+    this.updateNativeCallRoom();
   };
 
   resetPipPosition = () => {
@@ -7050,12 +7547,16 @@ showLocalStorageOnScreen = () => {
    * \u00C9vite le m\u00E9lange cam\u00E9ra locale / flux distant apr\u00E8s screen share ou ontrack.
    */
   applyVideoLayout = (swapped) => {
+    this.videosSwapped = !!swapped;
+    if (this.nativeCallMediaActive) {
+      this.updateNativeCallRoom();
+      return;
+    }
+
     const localVideo = document.getElementById("local-video");
     const remoteVideo = document.getElementById("remote-video");
     const local = this.localStream || null;
     const remote = this.remoteStreamRef || null;
-
-    this.videosSwapped = !!swapped;
 
     if (swapped) {
       // #local-video \u2190 remoteStreamRef | #remote-video \u2190 localStream
@@ -7127,6 +7628,9 @@ showLocalStorageOnScreen = () => {
     let refreshScheduled = false;
     // \u2705 FIX : arrow function pour que this \u2192 CallManager (function classique = this \u2192 window \u2192 crash)
     const refreshLocalVideoNative = () => {
+      if (this.nativeCallMediaActive) {
+        this.updateNativeCallRoom();
+      }
       if (
         this.isIOS() &&
         window.cordova &&
@@ -7348,6 +7852,7 @@ showLocalStorageOnScreen = () => {
   groupIsVideo = false; // Type d'appel : true = vid\u00E9o, false = audio uniquement
   groupRoster = []; // Liste officielle des participants envoy\u00E9e par le serveur : [{ userId, state }]
   groupPeers = new Map(); // Connexions WebRTC : userId -> { pc, stream, pendingCandidates, remoteSet, connState, audioEl, isInitiator }
+  groupPeerCreations = new Map();
   groupPeerStates = new Map(); // \u00C9tats annonc\u00E9s par les autres participants : userId -> { micMuted, camOff }
   groupRetryCount = new Map(); // Compteur de tentatives de reconnexion : userId -> nombre de relances
   _groupPeerWatchdogs = new Map(); // Filet de s\u00E9curit\u00E9 : userId -> timer (offre de secours si pair toujours pas connect\u00E9)
@@ -7443,24 +7948,52 @@ showLocalStorageOnScreen = () => {
     const cameraDeviceId = options.cameraDeviceId || null;
     const microphoneDeviceId = options.microphoneDeviceId || null;
 
-    this.groupLocalStream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-        ...(microphoneDeviceId ? { deviceId: { exact: microphoneDeviceId } } : {}),
-      },
-      video: video
-        ? {
-            ...(cameraDeviceId
-              ? { deviceId: { exact: cameraDeviceId } }
-              : { facingMode: "user" }),
-            width: { ideal: 640 },
-            height: { ideal: 480 },
-            frameRate: { ideal: 24 },
-          }
-        : false,
-    });
+    const mobileVideoGroup =
+      video &&
+      !this.groupIsMeeting &&
+      window.cordova &&
+      (window.cordova.platformId === "android" ||
+        window.cordova.platformId === "ios");
+    const nativeGroupEligible =
+      mobileVideoGroup && !cameraDeviceId && !microphoneDeviceId;
+    if (nativeGroupEligible && !this.nativeCallMediaSupported()) {
+      throw new Error("Le moteur vidéo natif est indisponible pour l’appel de groupe.");
+    }
+    const useNativeMedia = nativeGroupEligible;
+    if (useNativeMedia) {
+      await this.startNativeCallMedia();
+      if (!this.nativeCallMediaActive) {
+        throw new Error("Initialisation du média natif annulée.");
+      }
+      this.groupLocalStream = this.localStream;
+      this.activeRTC = {
+        getUserMedia: (c) => navigator.mediaDevices.getUserMedia(c),
+        PeerConnection: window.LHMsPeerConnection,
+        SessionDescription: function (description) {
+          return { type: description.type, sdp: description.sdp };
+        },
+        IceCandidate: window.RTCIceCandidate,
+      };
+    } else {
+      this.groupLocalStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          ...(microphoneDeviceId ? { deviceId: { exact: microphoneDeviceId } } : {}),
+        },
+        video: video
+          ? {
+              ...(cameraDeviceId
+                ? { deviceId: { exact: cameraDeviceId } }
+                : { facingMode: "user" }),
+              width: { ideal: 640 },
+              height: { ideal: 480 },
+              frameRate: { ideal: 24 },
+            }
+          : false,
+      });
+    }
 
     this.groupIsMuted = false;
     this.groupIsCamOff = false;
@@ -7602,6 +8135,23 @@ showLocalStorageOnScreen = () => {
   // dans CHAQUE connexion (replaceTrack), sans ren\u00E9gociation.
   switchGroupCamera = async () => {
     if (!this.groupLocalStream || this._groupSwitching) return;
+
+    if (this.nativeCallMediaActive) {
+      this._groupSwitching = true;
+      try {
+        const facing = await new Promise((resolve, reject) => {
+          window.cordova.plugins.liveHost.flip(resolve, reject);
+        });
+        this.groupIsFrontCamera = facing === "user";
+        this.updateNativeCallRoom();
+      } catch (error) {
+        console.error("Échec du changement de caméra natif du groupe :", error);
+        this.showCallToast("Impossible de changer de caméra");
+      } finally {
+        this._groupSwitching = false;
+      }
+      return;
+    }
 
     // Si pas de piste vid\u00E9o, activer d'abord la cam\u00E9ra
     const oldTrack = this.groupLocalStream.getVideoTracks()[0];
@@ -8233,8 +8783,9 @@ showLocalStorageOnScreen = () => {
       joinedOthers.forEach((id) => {
         if (!this.groupPeers.has(id) && this.isGroupInitiator(id)) {
           console.log(`\uD83D\uDD17 [GROUPE] Nouveau participant ${id} - cr\u00E9ation de connexion`);
-          this.createGroupPeer(id);
-          this.sendGroupOffer(id);
+          this.createGroupPeer(id)
+            .then(() => this.sendGroupOffer(id))
+            .catch((error) => console.error(`Erreur de connexion avec ${id}:`, error));
         }
       });
 
@@ -8258,8 +8809,7 @@ showLocalStorageOnScreen = () => {
           if (!this.groupLocalStream) return;
           console.log(`\uD83D\uDEE1\uFE0F [GROUPE] Filet de s\u00E9curit\u00E9 : offre de secours vers ${id}`);
           try {
-            this.createGroupPeer(id);
-            this.sendGroupOffer(id).catch((err) => {
+            this.createGroupPeer(id).then(() => this.sendGroupOffer(id)).catch((err) => {
               console.warn(`\u26A0\uFE0F [GROUPE] Offre de secours \u00E9chou\u00E9e vers ${id}:`, err);
             });
           } catch (err) {
@@ -8403,14 +8953,14 @@ showLocalStorageOnScreen = () => {
 
         // Attacher la vid\u00E9o distante au <video> remote-video
         const remoteVideo = document.getElementById("remote-video");
-        if (remoteVideo && peer.stream) {
+        if (!this.nativeCallMediaActive && remoteVideo && peer.stream) {
           remoteVideo.srcObject = peer.stream;
           remoteVideo.play().catch(e => console.warn("\u26A0\uFE0F Erreur play remote-video:", e));
         }
 
         // Afficher la vid\u00E9o locale
         const localVideo = document.getElementById("local-video");
-        if (localVideo && this.groupLocalStream) {
+        if (!this.nativeCallMediaActive && localVideo && this.groupLocalStream) {
           localVideo.srcObject = this.groupLocalStream;
           localVideo.play().catch(e => console.warn("\u26A0\uFE0F Erreur play local-video:", e));
         }
@@ -8443,6 +8993,7 @@ showLocalStorageOnScreen = () => {
       
       // Mettre \u00E0 jour le type d'appel pour le 1-\u00E0-1
       this.isVideoCall = this.groupIsVideo;
+      this.updateNativeCallRoom();
 
       console.log(`\u2705 Bascule vers interface 1-\u00E0-1 ${this.groupIsVideo ? 'vid\u00E9o' : 'audio'} r\u00E9ussie`);
     } catch (error) {
@@ -8540,9 +9091,30 @@ showLocalStorageOnScreen = () => {
 
   // Cr\u00E9e la connexion WebRTC avec UN participant et y branche mes pistes.
   // Async : on attend d'abord les iceServers (TURN), born\u00E9 ~1,5 s.
-  createGroupPeer = async (peerId) => {
+  createGroupPeer = (peerId) => {
+    if (this.groupPeers.has(peerId)) {
+      return Promise.resolve(this.groupPeers.get(peerId));
+    }
+    const pending = this.groupPeerCreations.get(peerId);
+    if (pending) return pending;
+
+    const creation = this.createGroupPeerAfterIce(peerId);
+    this.groupPeerCreations.set(peerId, creation);
+    return creation.finally(() => {
+      if (this.groupPeerCreations.get(peerId) === creation) {
+        this.groupPeerCreations.delete(peerId);
+      }
+    });
+  };
+
+  createGroupPeerAfterIce = async (peerId) => {
     await this.ensureIceServers();
-    const pc = new RTCPeerConnection(CallManager.RTC_CONFIG);
+    if (this.groupIsLeaving || !this.groupLocalStream) return null;
+    if (this.groupPeers.has(peerId)) return this.groupPeers.get(peerId);
+    const PeerConnection = this.nativeCallMediaActive
+      ? window.LHMsPeerConnection
+      : window.RTCPeerConnection;
+    const pc = new PeerConnection(CallManager.RTC_CONFIG);
     const peer = {
       pc,
       stream: null, // flux re\u00E7u de ce participant
@@ -8637,9 +9209,11 @@ showLocalStorageOnScreen = () => {
     if (!existingPeer) {
       console.log(`\uD83D\uDD17 [GROUPE] Nouvelle connexion avec ${from}`);
       // Cr\u00E9ation synchrone : les candidats ICE qui suivent seront mis en file d'attente.
-      const peer = this.createGroupPeer(from);
+      const peer = await this.createGroupPeer(from);
       try {
-        await peer.pc.setRemoteDescription(new RTCSessionDescription(sdp));
+        await peer.pc.setRemoteDescription(
+          new (this.activeRTC ? this.activeRTC.SessionDescription : RTCSessionDescription)(sdp),
+        );
         peer.remoteSet = true;
         await this.flushGroupCandidates(peer);
 
@@ -8664,7 +9238,9 @@ showLocalStorageOnScreen = () => {
     // Ren\u00E9gociation : connexion existe d\u00E9j\u00E0 (ajout de piste vid\u00E9o par exemple)
     console.log(`\uD83D\uDD04 [GROUPE] Ren\u00E9gociation re\u00E7ue de ${from}`);
     try {
-      await existingPeer.pc.setRemoteDescription(new RTCSessionDescription(sdp));
+      await existingPeer.pc.setRemoteDescription(
+        new (this.activeRTC ? this.activeRTC.SessionDescription : RTCSessionDescription)(sdp),
+      );
       existingPeer.remoteSet = true;
       await this.flushGroupCandidates(existingPeer);
 
@@ -8690,7 +9266,9 @@ showLocalStorageOnScreen = () => {
     const peer = this.groupPeers.get(from);
     if (!peer || peer.pc.signalingState !== "have-local-offer") return;
     try {
-      await peer.pc.setRemoteDescription(new RTCSessionDescription(sdp));
+      await peer.pc.setRemoteDescription(
+        new (this.activeRTC ? this.activeRTC.SessionDescription : RTCSessionDescription)(sdp),
+      );
       peer.remoteSet = true;
       await this.flushGroupCandidates(peer);
     } catch (error) {
@@ -8707,7 +9285,9 @@ showLocalStorageOnScreen = () => {
       return;
     }
     try {
-      await peer.pc.addIceCandidate(new RTCIceCandidate(candidate));
+      await peer.pc.addIceCandidate(
+        this.nativeCallMediaActive ? candidate : new RTCIceCandidate(candidate),
+      );
     } catch (e) {
       /* candidat p\u00E9rim\u00E9 : sans gravit\u00E9 */
     }
@@ -8719,7 +9299,9 @@ showLocalStorageOnScreen = () => {
     peer.pendingCandidates = [];
     for (const c of list) {
       try {
-        await peer.pc.addIceCandidate(new RTCIceCandidate(c));
+        await peer.pc.addIceCandidate(
+          this.nativeCallMediaActive ? c : new RTCIceCandidate(c),
+        );
       } catch (e) {
         /* ignor\u00E9 */
       }
@@ -8801,6 +9383,19 @@ showLocalStorageOnScreen = () => {
     console.log(`\uD83D\uDCF9/\uD83D\uDD0A [GROUPE] Track re\u00E7u de ${peerId} - kind: ${event.track.kind}, id: ${event.track.id}`);
 
     // Un seul MediaStream par participant (audio + vid\u00E9o ensemble).
+    if (this.nativeCallMediaActive) {
+      if (!peer.stream) peer.stream = new window.LHMsStream();
+      peer.stream.addTrack(event.track);
+      if (event.track.kind === "video") {
+        window.cordova.plugins.liveHost.msBindVideo(event.track, peerId)
+          .then(() => this.updateNativeCallRoom())
+          .catch((error) => console.error(`Échec de l’affichage vidéo de ${peerId}:`, error));
+      }
+      this.updateGroupTile(peerId);
+      this.updateNativeCallRoom();
+      return;
+    }
+
     if (event.streams && event.streams[0]) {
       peer.stream = event.streams[0];
       console.log(`\u2705 [GROUPE] Stream attach\u00E9 pour ${peerId} - audio: ${peer.stream.getAudioTracks().length}, video: ${peer.stream.getVideoTracks().length}`);
@@ -8894,8 +9489,9 @@ showLocalStorageOnScreen = () => {
     console.log(`\uD83D\uDD04 [GROUPE] Retry connexion avec ${peerId} (tentative ${tries + 1}/2)`);
     this.groupRetryCount.set(peerId, tries + 1);
     this.closeGroupPeer(peerId);
-    this.createGroupPeer(peerId);
-    this.sendGroupOffer(peerId);
+    this.createGroupPeer(peerId)
+      .then(() => this.sendGroupOffer(peerId))
+      .catch((error) => console.warn(`Échec de la reconnexion avec ${peerId}:`, error));
   };
 
   // En maillage, la bande passante montante est partag\u00E9e entre tous les pairs :
@@ -9200,6 +9796,10 @@ showLocalStorageOnScreen = () => {
     tile.classList.toggle("is-speaking", this.groupActiveSpeakerId === userId);
     tile.classList.toggle("has-video", showVideo);
     tile.classList.toggle("is-screen-sharing", screenSharing);
+    if (this.nativeCallMediaActive) {
+      this.updateNativeCallRoom();
+      return;
+    }
 
     // Vid\u00E9o (toujours muette : le son passe par les <audio>)
     const video = tile.querySelector("video");
@@ -9286,6 +9886,7 @@ showLocalStorageOnScreen = () => {
   // D\u00E9tection de l'orateur actif : toutes les 400 ms on mesure le volume de
   // chaque flux audio (AnalyserNode) et on surligne le plus fort.
   startGroupSpeakerDetection = () => {
+    if (this.nativeCallMediaActive) return;
     if (this.groupSpeakerTimer) return;
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -9533,6 +10134,7 @@ showLocalStorageOnScreen = () => {
       this[name] = null;
     });
     this.groupDowngradingToOneToOne = false;
+    this.groupPeerCreations.clear();
     this.stopGroupTimer();
     this.stopGroupSpeakerDetection();
     this.closeAllGroupPeers();
@@ -9545,6 +10147,13 @@ showLocalStorageOnScreen = () => {
     if (this.groupLocalStream) {
       this.groupLocalStream.getTracks().forEach((t) => t.stop());
       this.groupLocalStream = null;
+    }
+    if (this.nativeCallMediaActive || this.nativeCallMediaStarting) {
+      this.stopNativeCallMedia().catch((error) => {
+        console.error("Échec de l’arrêt du média natif du groupe :", error);
+      });
+    } else {
+      this.setNativeCallMediaUi(false);
     }
 
     // Grille et tuiles

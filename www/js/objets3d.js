@@ -41,10 +41,9 @@
 // ------------------------------------------
 //   - js/vendor/objets3d-lib.mjs (module ES : three + GLTFLoader,
 //     identificateur "three" résolu par l'importmap de index.html)
-//   - js/vendor/vision_bundle.mjs + js/vendor/wasm/ (MediaPipe)
-//   - 3d/models/face_landmarker.task (modèle de visage, ~3,7 Mo)
+//   - js/vendor/face3d/vision_bundle.mjs + js/vendor/face3d/wasm/ (MediaPipe)
+//   - face3d/face_landmarker.task et face3d/*.glb (préparés depuis Blender)
 //   - 3d/models/canonical_face_model.obj (ancres + occlusion, ~46 Ko)
-//   - 3d/objets/*.glb (les accessoires)
 
 (function () {
   "use strict";
@@ -63,6 +62,9 @@
   //               monteY décalent le centre (fractions des rayons).
   const REGLAGE = {
     fov: 63,
+    longueurMaxSortie: 640,
+    fpsRendu: 24,
+    fpsDetection: 15,
     minCutoff: 1.0,
     beta: 0.007,
     dCutoff: 1.0,
@@ -141,6 +143,10 @@
       this.qPrec = null;
       this.vPrec = 0;
     }
+    alpha(cutoff, dt) {
+      const tau = 1 / (2 * Math.PI * cutoff);
+      return 1 / (1 + tau / dt);
+    }
     filtre(q, dt) {
       if (!this.qPrec) {
         this.qPrec = q.clone();
@@ -173,7 +179,8 @@
     pisteTraitee: null,
     rafId: 0,
     chienDeGarde: 0,    // minuterie de secours si la vidéo stalle (rVFC)
-    sauterDetection: 0, // detectForVideo trop lent → détecter une image sur deux
+    derniereDetectionMs: 0,
+    dernierRenduMs: 0,
     landmarker: null,
     lastVideoTime: -1,
     derniereFaceMs: 0,
@@ -202,8 +209,9 @@
   // ------------------------------------------------------------
   // CATALOGUE DES OBJETS (un .glb = une entrée)
   // ------------------------------------------------------------
-  // fichier  : dans www/3d/objets/
-  // type     : chapeau | casque | yeux | nez | menton (voir placerObjet)
+  // fichier  : dans www/face3d/
+  // type     : catégorie d'ancrage calculée pour chaque accessoire Blender
+  //            (voir placerObjet)
   // garder   : préfixes de noms de nœuds à CONSERVER (certains .glb
   //            contiennent plusieurs objets mélangés) ; null = tout garder.
   // refNoeud : préfixe du nœud qui ÉPOUSE LA TÊTE ; sa taille donne
@@ -214,7 +222,96 @@
   //            entier, échelle non uniforme).
   // Les réglages fins (facteur, enfoncement, pitchDeg...) sont dans
   // REGLAGE_OBJETS.
-  const CATALOGUE = {
+  const FACE3D = [
+    { id: "barbe", name: "Barbe" },
+    { id: "barbe_noel", name: "Barbe blanche" },
+    { id: "beret", name: "Béret" },
+    { id: "bonnet", name: "Bonnet de Noël" },
+    { id: "boucles_oreilles", name: "Boucles d’oreilles" },
+    { id: "cache_nez_bandana_ninja", name: "Cache-nez bandana ninja" },
+    { id: "cache_nez_chirurgical", name: "Cache-nez chirurgical" },
+    { id: "cache_nez_fete_or", name: "Cache-nez fête or" },
+    { id: "casque", name: "Casque" },
+    { id: "casque_audio", name: "Casque audio" },
+    { id: "casquette", name: "Casquette" },
+    { id: "casquette_ngoku", name: "Casquette Goku" },
+    { id: "chaine_1_cubaine", name: "Chaîne cubaine" },
+    { id: "chaine_2_boule", name: "Chaîne boule" },
+    { id: "chaine_3_corde", name: "Chaîne corde" },
+    { id: "chaine_4_figaro", name: "Chaîne Figaro" },
+    { id: "chaine_5_serpent", name: "Chaîne serpent" },
+    { id: "chapeauTerrain", name: "Chapeau terrain", fichier: "chapeau terrain.glb" },
+    { id: "chapeauMagicien", name: "Chapeau magicien" },
+    { id: "chapeauMelon", name: "Chapeau melon" },
+    { id: "chapeau_fedora", name: "Chapeau fedora" },
+    { id: "cheveux_afro_court", name: "Cheveux afro courts" },
+    { id: "cheveux_afro_volume", name: "Cheveux afro volumineux" },
+    { id: "cheveux_court_classique", name: "Cheveux courts classiques" },
+    { id: "cheveux_crete_punk", name: "Crête punk" },
+    { id: "cheveux_degrade_haut", name: "Dégradé haut" },
+    { id: "cheveux_dreadlocks", name: "Dreadlocks" },
+    { id: "cheveux_fleur", name: "Cheveux bouclés et fleur" },
+    { id: "cheveux_long_lisse", name: "Cheveux longs lisses" },
+    { id: "cheveux_mi_long_ondule", name: "Cheveux mi-longs ondulés" },
+    { id: "clown", name: "Nez de clown" },
+    { id: "coeur", name: "Lunettes cœur" },
+    { id: "couronne", name: "Couronne" },
+    { id: "cowboy", name: "Chapeau cowboy" },
+    { id: "cowboy_copy", name: "Chapeau cowboy (copie)", fichier: "cowboy copy.glb" },
+    { id: "fleur_visage", name: "Fleur près de l’œil" },
+    { id: "glasses", name: "Lunettes 3D" },
+    { id: "grillz_dorees", name: "Grillz dorées" },
+    { id: "lunettes", name: "Lunettes" },
+    { id: "lunettes_rectangle_pro", name: "Lunettes rectangulaires" },
+    { id: "lunettes_rondes", name: "Lunettes rondes" },
+    { id: "lunettes_soleil_pro", name: "Lunettes de soleil pro" },
+    { id: "lunettes_tout_noir", name: "Lunettes tout noir" },
+    { id: "lunettes_vue_pro", name: "Lunettes de vue pro" },
+    { id: "masque", name: "Masque" },
+    { id: "masque_chat", name: "Masque chat" },
+    { id: "masque_crane", name: "Masque crâne" },
+    { id: "masque_renard", name: "Masque renard" },
+    { id: "motifs_pandas", name: "Motifs panda" },
+    { id: "moustache", name: "Moustache" },
+    { id: "oreilles_casque_audio", name: "Casque audio" },
+    { id: "oreilles_chat", name: "Oreilles de chat" },
+    { id: "oreilles_chien", name: "Oreilles de chien" },
+    { id: "oreilles_cornes_diable", name: "Cornes de diable" },
+    { id: "oreilles_elfe", name: "Oreilles d’elfe" },
+    { id: "oreilles_lapin", name: "Oreilles de lapin" },
+    { id: "oreilles_ours", name: "Oreilles d’ours" },
+    { id: "texte_lumineux", name: "Texte lumineux" },
+  ];
+
+  function typeObjet3D(id) {
+    if (/^(lunettes|glasses|coeur|fleur_visage)/.test(id)) return "yeux";
+    if (/^(moustache|clown)/.test(id)) return "nez";
+    if (/^grillz/.test(id)) return "bouche";
+    if (id === "barbe") return "menton";
+    if (/^barbe_/.test(id)) return "barbeGenerique";
+    if (/^chaine_/.test(id)) return "cou";
+    if (/^(boucles_oreilles|oreilles_)/.test(id)) return "oreilles";
+    if (/^cheveux_/.test(id)) return "cheveux";
+    if (/^casque_/.test(id)) return "casque";
+    if (/^(cache_nez|masque|motifs_|texte_)/.test(id)) return "visage";
+    return "chapeau";
+  }
+
+  const CATALOGUE = FACE3D.reduce((catalogue, model) => {
+    const type = typeObjet3D(model.id);
+    catalogue[model.id] = {
+      fichier: model.fichier || model.id + ".glb",
+      label: model.name,
+      icone: "fa-solid fa-hat-wizard",
+      type,
+      garder: null,
+      refNoeud: null,
+      modeRef: type === "yeux" ? "ecart" : "x",
+    };
+    return catalogue;
+  }, {});
+
+  Object.assign(CATALOGUE, {
     bonnet: { fichier: "bonnet.glb", label: "Bonnet de No\u00ebl", icone: "fa-solid fa-snowflake", type: "chapeau", garder: null, refNoeud: "BordureFourrure", modeRef: "z" },
     beret: { fichier: "beret.glb", label: "B\u00e9ret", icone: "fa-solid fa-graduation-cap", type: "chapeau", garder: ["Beret"], refNoeud: "Beret_Bandeau", modeRef: "z" },
     casquette: { fichier: "casquette.glb", label: "Casquette", icone: "fa-solid fa-baseball", type: "chapeau", garder: ["Bouton", "Calotte", "Visiere"], refNoeud: "Calotte", modeRef: "z" },
@@ -226,7 +323,7 @@
     lunettes: { fichier: "lunettes.glb", label: "Lunettes", icone: "fa-solid fa-glasses", type: "yeux", garder: null, refNoeud: "Lunettes_Verre", modeRef: "ecart" },
     moustache: { fichier: "moustache.glb", label: "Moustache", icone: "fa-solid fa-smile", type: "nez", garder: null, refNoeud: null, modeRef: "x" },
     barbe: { fichier: "barbe.glb", label: "Barbe", icone: "fa-solid fa-user", type: "menton", garder: null, refNoeud: null, modeRef: "barbe" },
-  };
+  });
 
   // ------------------------------------------------------------
   // Chargement des modules (three + GLTFLoader, MediaPipe) et des .glb
@@ -236,7 +333,7 @@
     if (!chargementLib) {
       // import() dans un script classique : chemin relatif au SCRIPT (js/),
       // pas à la page. L'importmap de index.html résout "three" localement.
-      chargementLib = import("./vendor/objets3d-lib.mjs");
+      chargementLib = import("./objets3d-lib.mjs");
       chargementLib.catch(() => { chargementLib = null; });
     }
     return chargementLib;
@@ -245,7 +342,7 @@
   let chargementVision = null;
   function chargerVision() {
     if (!chargementVision) {
-      chargementVision = import("./vendor/vision_bundle.mjs");
+      chargementVision = import("./vendor/face3d/vision_bundle.mjs");
       chargementVision.catch(() => { chargementVision = null; });
     }
     return chargementVision;
@@ -254,9 +351,10 @@
   async function chargerLandmarker() {
     if (etat.landmarker) return etat.landmarker;
     const vision = await chargerVision();
-    const fileset = await vision.FilesetResolver.forVisionTasks("js/vendor/wasm");
+    const fileset = await vision.FilesetResolver.forVisionTasks("js/vendor/face3d/wasm");
+    const delegatePrefer = window.cordova && /Android/i.test(navigator.userAgent) ? "CPU" : "GPU";
     const options = {
-      baseOptions: { modelAssetPath: "3d/models/face_landmarker.task", delegate: "GPU" },
+      baseOptions: { modelAssetPath: "face3d/face_landmarker.task", delegate: delegatePrefer },
       runningMode: "VIDEO",
       numFaces: 1,
       // Pose complète de la tête (position + rotation) : indispensable,
@@ -266,9 +364,9 @@
     try {
       etat.landmarker = await vision.FaceLandmarker.createFromOptions(fileset, options);
     } catch (e) {
-      // Certains WebView n'ont pas le GPU pour le delegate GPU → repli CPU.
-      console.warn("[OBJETS3D] delegate GPU indisponible, repli CPU", e);
-      options.baseOptions.delegate = "CPU";
+      const delegateRepli = delegatePrefer === "GPU" ? "CPU" : "GPU";
+      console.warn("[OBJETS3D] delegate " + delegatePrefer + " indisponible, repli " + delegateRepli, e);
+      options.baseOptions.delegate = delegateRepli;
       etat.landmarker = await vision.FaceLandmarker.createFromOptions(fileset, options);
     }
     return etat.landmarker;
@@ -281,11 +379,22 @@
   // (certains exports Blender contiennent plusieurs objets + des marqueurs).
   // Un nœud est conservé si son nom commence par un préfixe OU s'il contient
   // un descendant qui correspond (les parents de l'objet voulu restent).
+  // Les occludeurs Blender sont retirés : l'application en crée déjà un
+  // unique, invisible, qui sert aussi de référence de profondeur.
   function filtrerNoeuds(racine, prefixes) {
+    const retirerOccludeursIntegres = (o) => {
+      for (let i = o.children.length - 1; i >= 0; i--) {
+        const enfant = o.children[i];
+        if (/^Occluder_/i.test(enfant.name || "")) o.remove(enfant);
+        else retirerOccludeursIntegres(enfant);
+      }
+    };
+    retirerOccludeursIntegres(racine);
     if (!prefixes || !prefixes.length) return racine;
     const correspond = (o) => prefixes.some((p) => (o.name || "").startsWith(p));
     const contientCorrespondance = (o) =>
       correspond(o) || (o.children || []).some(contientCorrespondance);
+    if (!contientCorrespondance(racine)) return racine;
     const elager = (o) => {
       for (let i = o.children.length - 1; i >= 0; i--) {
         const enfant = o.children[i];
@@ -381,7 +490,7 @@
     if (cacheModeles.has(nom)) return cacheModeles.get(nom);
     const entree = CATALOGUE[nom];
     const loader = new GLTFLoader();
-    const chemin = "3d/objets/" + encodeURIComponent(entree.fichier);
+    const chemin = "face3d/" + encodeURIComponent(entree.fichier);
     const gltf = await new Promise((resolve, reject) => {
       loader.load(chemin, resolve, undefined, (e) => reject(new Error("Chargement impossible : " + entree.fichier)));
     });
@@ -480,10 +589,8 @@
   }
 
   // ------------------------------------------------------------
-  // Préchargement (idle) : vision_bundle.mjs + wasm + modèle de visage +
-  // modèle canonique + tous les .glb, pour ne pas charger en plein appel
-  // au premier choix d'objet. Lancé à l'ouverture de la feuille "Objets 3D"
-  // et au démarrage d'un appel vidéo (Objets3D.precharger depuis CallManager).
+  // Préchargement (idle) : bibliothèques, landmarker et modèle canonique.
+  // Les GLB restent chargés à la demande pour limiter mémoire et démarrage.
   // Le repli delegate GPU → CPU est conservé (voir chargerLandmarker).
   // ------------------------------------------------------------
   let prechargementLance = false;
@@ -491,23 +598,12 @@
     if (prechargementLance) return;
     prechargementLance = true;
     const lancer = () => {
-      chargerLandmarker().catch((e) => {
-        console.warn("[OBJETS3D] préchargement landmarker échoué", e);
-      });
-      chargerLib().then((lib) => {
-        const { THREE, GLTFLoader } = lib;
-        return Promise.all([
-          chargerCanon(THREE).catch((e) => {
-            console.warn("[OBJETS3D] préchargement modèle canonique échoué", e);
-          }),
-          ...Object.keys(CATALOGUE).map((nom) =>
-            chargerModele(THREE, GLTFLoader, nom).catch((e) => {
-              console.warn("[OBJETS3D] préchargement échoué : " + nom, e);
-            })),
-        ]);
-      }).catch((e) => {
-        console.warn("[OBJETS3D] préchargement librairies échoué", e);
-      });
+      Promise.all([chargerLandmarker(), chargerLib()])
+        .then(([, lib]) => chargerCanon(lib.THREE))
+        .catch((e) => {
+          prechargementLance = false;
+          console.warn("[OBJETS3D] préchargement échoué", e);
+        });
     };
     if (typeof requestIdleCallback === "function") {
       requestIdleCallback(lancer, { timeout: 3000 });
@@ -537,12 +633,12 @@
       setTimeout(() => resolve(), 3000); // ne pas bloquer indéfiniment
     });
 
-    // Canvas plafonné à 1280x720 (au-delà, inutile pour un appel et coûteux).
+    // Résolution de traitement plafonnée pour éviter de saturer le GPU
+    // pendant l'appel ; la vidéo source reste inchangée.
     let W = video.videoWidth || 640;
     let H = video.videoHeight || 480;
-    const MAX_L = 1280, MAX_H = 720;
-    if (W > MAX_L || H > MAX_H) {
-      const k = Math.min(MAX_L / W, MAX_H / H);
+    if (W > REGLAGE.longueurMaxSortie || H > REGLAGE.longueurMaxSortie) {
+      const k = REGLAGE.longueurMaxSortie / Math.max(W, H);
       W = Math.round(W * k);
       H = Math.round(H * k);
     }
@@ -625,7 +721,7 @@
     scene.add(plan);
 
     // La piste publiée EST le rendu WebGL (vidéo + objets en une passe).
-    const flux = renderer.domElement.captureStream(30);
+    const flux = renderer.domElement.captureStream(REGLAGE.fpsRendu);
     const pisteTraitee = flux.getVideoTracks()[0];
 
     Object.assign(etat, {
@@ -652,7 +748,8 @@
       derniereFaceMs: 0,
       filtres: null,
       dernierT: 0,
-      sauterDetection: 0,
+      derniereDetectionMs: 0,
+      dernierRenduMs: 0,
       chienDeGarde: 0,
       pointsDebug: [],
       debugGroupe: null,
@@ -715,7 +812,8 @@
         const pousse = R.pousseCm != null ? R.pousseCm : 1.0;
         const oreilleG = CANON.tempG.clone().add(new THREE.Vector3(-pousse, 0, 0));
         const oreilleD = CANON.tempD.clone().add(new THREE.Vector3(pousse, 0, 0));
-        const k = (oreilleG.distanceTo(oreilleD) * (R.facteur != null ? R.facteur : 1.0)) / (info.ecart || 1);
+        const largeurRef = info.ecart || info.tailleRef.x || 1;
+        const k = (oreilleG.distanceTo(oreilleD) * (R.facteur != null ? R.facteur : 1.0)) / largeurRef;
         echelle.setScalar(k);
         const mid = oreilleG.clone().add(oreilleD).multiplyScalar(0.5);
         pos.copy(mid).sub(info.centreRef.clone().multiplyScalar(k));
@@ -727,7 +825,8 @@
         // zDevantCm devant les yeux ; les branches partent vers les tempes
         // et passent derrière les joues (occlusion).
         const mid = CANON.oeilG.clone().add(CANON.oeilD).multiplyScalar(0.5);
-        const k = (CANON.oeilG.distanceTo(CANON.oeilD) * (R.facteur != null ? R.facteur : 1.0)) / (info.ecart || 1);
+        const largeurRef = info.ecart || info.tailleRef.x || 1;
+        const k = (CANON.oeilG.distanceTo(CANON.oeilD) * (R.facteur != null ? R.facteur : 1.0)) / largeurRef;
         echelle.setScalar(k);
         pos.set(
           mid.x - info.centreRef.x * k,
@@ -767,6 +866,75 @@
           -info.centreRef.x * kx,
           CANON.bouche.y - TROU_BOUCHE_Y * ky,
           CANON.bouche.z + (R.zDevantCm != null ? R.zDevantCm : 0) - info.centreRef.z * kx,
+        );
+        break;
+      }
+      case "cheveux": {
+        const diametre = 2 * CANON.crane.rx;
+        const k = (diametre * (R.facteur != null ? R.facteur : 1.0)) / (info.tailleRef.x || 1);
+        echelle.setScalar(k);
+        const y = C.y + CANON.crane.ry * 0.82;
+        pos.set(
+          C.x - info.centreRef.x * k,
+          y - info.basRef * k,
+          C.z - info.centreRef.z * k,
+        );
+        break;
+      }
+      case "oreilles": {
+        const mid = CANON.tempG.clone().add(CANON.tempD).multiplyScalar(0.5);
+        const k = (CANON.tempG.distanceTo(CANON.tempD) * (R.facteur != null ? R.facteur : 1.0)) / (info.tailleRef.x || 1);
+        echelle.setScalar(k);
+        pos.set(
+          mid.x - info.centreRef.x * k,
+          CANON.oeilG.y - info.centreRef.y * k,
+          mid.z + 1 - info.centreRef.z * k,
+        );
+        break;
+      }
+      case "visage": {
+        const largeurVisage = CANON.machG.distanceTo(CANON.machD);
+        const k = (largeurVisage * (R.facteur != null ? R.facteur : 1.0)) / (info.tailleRef.x || 1);
+        const y = (CANON.front.y + CANON.menton.y) / 2;
+        echelle.setScalar(k);
+        pos.set(
+          -info.centreRef.x * k,
+          y - info.centreRef.y * k,
+          CANON.nez.z + 0.8 - info.centreRef.z * k,
+        );
+        break;
+      }
+      case "cou": {
+        const largeurTete = CANON.tempG.distanceTo(CANON.tempD);
+        const k = (largeurTete * (R.facteur != null ? R.facteur : 1.0)) / (info.tailleRef.x || 1);
+        echelle.setScalar(k);
+        pos.set(
+          -info.centreRef.x * k,
+          CANON.menton.y - 2.5 - info.centreRef.y * k,
+          CANON.menton.z - 1 - info.centreRef.z * k,
+        );
+        break;
+      }
+      case "barbeGenerique": {
+        const largeurMachoire = CANON.machG.distanceTo(CANON.machD);
+        const k = (largeurMachoire * (R.facteur != null ? R.facteur : 1.0)) / (info.tailleRef.x || 1);
+        const y = (CANON.bouche.y + CANON.menton.y) / 2;
+        echelle.setScalar(k);
+        pos.set(
+          -info.centreRef.x * k,
+          y - info.centreRef.y * k,
+          CANON.menton.z + 1 - info.centreRef.z * k,
+        );
+        break;
+      }
+      case "bouche": {
+        const largeurBouche = CANON.coinG.distanceTo(CANON.coinD);
+        const k = (largeurBouche * (R.facteur != null ? R.facteur : 1.0)) / (info.tailleRef.x || 1);
+        echelle.setScalar(k);
+        pos.set(
+          -info.centreRef.x * k,
+          CANON.bouche.y - info.centreRef.y * k,
+          CANON.levre.z + 1 - info.centreRef.z * k,
         );
         break;
       }
@@ -954,15 +1122,13 @@
     etat.plan.visible = camOk;
     etat.scene.background = camOk ? null : etat.fondNoir;
 
-    // Détection : uniquement sur une NOUVELLE image vidéo.
+    // Détection à cadence limitée : l'inférence MediaPipe est synchrone et
+    // peut bloquer la boucle principale si elle tourne à chaque image.
     if (camOk && video.currentTime !== etat.lastVideoTime) {
       etat.lastVideoTime = video.currentTime;
-      // detectForVideo trop lent (> ~25 ms) → détecter une image sur deux,
-      // le filtrage de la pose prolonge le mouvement entre deux détections.
-      if (etat.sauterDetection > 0) {
-        etat.sauterDetection--;
-      } else {
-        const t0 = performance.now();
+      const maintenant = performance.now();
+      if (maintenant - etat.derniereDetectionMs >= 1000 / REGLAGE.fpsDetection) {
+        etat.derniereDetectionMs = maintenant;
         try {
           const res = landmarker.detectForVideo(video, performance.now());
           if (res && res.faceLandmarks && res.faceLandmarks.length > 0) {
@@ -979,8 +1145,6 @@
         } catch (e) {
           console.warn("[OBJETS3D] détection visage échouée", e);
         }
-        // Détection trop lente → sauter la prochaine image.
-        if (performance.now() - t0 > 25) etat.sauterDetection = 1;
       }
     }
 
@@ -992,17 +1156,21 @@
 
     // Rendu unique : la vidéo (plan) + la tête (occlusions + accessoire),
     // dans le canvas WebGL qui alimente directement la piste publiée.
-    etat.renderer.render(etat.scene, etat.camera);
+    const maintenantRendu = performance.now();
+    if (maintenantRendu - etat.dernierRenduMs >= 1000 / REGLAGE.fpsRendu) {
+      etat.renderer.render(etat.scene, etat.camera);
+      etat.dernierRenduMs = maintenantRendu;
 
-    // FPS (mode debug) : moyenne sur ~500 ms.
-    etat.compteurImages++;
-    if (etat.debugFps) {
-      const t = performance.now();
-      if (t - etat.debugDernierFps > 500) {
-        const fps = Math.round(etat.compteurImages * 1000 / (t - etat.debugDernierFps));
-        etat.debugFps.textContent = fps + " fps · pose " + (etat.mode3D ? "3D" : "2D");
-        etat.debugDernierFps = t;
-        etat.compteurImages = 0;
+      // FPS (mode debug) : moyenne sur ~500 ms.
+      etat.compteurImages++;
+      if (etat.debugFps) {
+        const t = performance.now();
+        if (t - etat.debugDernierFps > 500) {
+          const fps = Math.round(etat.compteurImages * 1000 / (t - etat.debugDernierFps));
+          etat.debugFps.textContent = fps + " fps · pose " + (etat.mode3D ? "3D" : "2D");
+          etat.debugDernierFps = t;
+          etat.compteurImages = 0;
+        }
       }
     }
 

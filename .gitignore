@@ -11,6 +11,8 @@ google-services.json
 platforms/
 plugins/
 .app_appel/
+www/face3d/
+www/js/vendor/face3d/
 
 # Fichiers de log
 *.log

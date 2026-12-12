@@ -1,0 +1,13 @@
+{
+  "name": "cordova-plugin-native-call-media",
+  "version": "1.0.0",
+  "description": "Native LiveHost media pipeline with MediaPipe Face3D for Cordova calls",
+  "cordova": {
+    "id": "cordova-plugin-native-call-media",
+    "platforms": [
+      "android",
+      "ios"
+    ]
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,12 @@
+// DeepAR (effets visage) + FaceBetter (beaute pro) : ajoute par plugin.xml (framework custom).
+repositories {
+    maven {
+            url "https://sdk.developer.deepar.ai/maven-android-repository/releases/"
+            content { includeGroup "ai.deepar.ar" }       // ce depot ne sert que DeepAR (403 pour le reste)
+        }
+}
+dependencies {
+    implementation "ai.deepar.ar:DeepAR:5.6.22"
+    implementation "net.pixpark:facebetter:2.2.1"     // FaceBetter (LHFaceBetter)
+    implementation "com.google.mediapipe:tasks-vision:0.10.35"   // accessoires 3D maison (LHFace3D) : suivi du visage
+}
