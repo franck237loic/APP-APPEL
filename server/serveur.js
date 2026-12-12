@@ -3263,6 +3263,151 @@ app.get("/api/meeting/:meetingId/sfu-token", async (req, res) => {
   }
 });
 
+// =========================================================
+// VOIX BOUTIQUE (assistante vocale TTS des boutiques réservées)
+// Reprise du projet app_appel123456 : les identifiants BOUTIQUE-*
+// déclenchent un appel vocal pré-enregistré diffusé via LiveKit.
+// =========================================================
+const RESERVED_BOUTIQUES = {
+  "BOUTIQUE-SOLEIL": {
+    id: "BOUTIQUE-SOLEIL",
+    nom: "Boutique Soleil",
+    agentHumain: "Amina",
+    roleAgent: "commandes",
+    audioSalutation: "audio/boutique-salutation.wav",
+    audioHoraires: "audio/boutique-horaires.wav",
+    audioAdresse: "audio/boutique-adresse.wav",
+    audioRepli: "audio/boutique-repli.wav",
+  },
+};
+
+app.get("/api/boutiques", (req, res) => {
+  res.json(RESERVED_BOUTIQUES);
+});
+
+// Token LiveKit pour une room arbitraire (boutique), même signature JWT
+// HS256 que buildLiveKitToken mais sans préfixe "meeting_".
+function buildLiveKitRoomToken(roomName, identity, displayName) {
+  if (!livekitConfigured()) return null;
+  try {
+    const apiKey = LIVEKIT_CONFIG.apiKey;
+    const apiSecret = LIVEKIT_CONFIG.apiSecret;
+    const now = Math.floor(Date.now() / 1000);
+    const header = { alg: "HS256", typ: "JWT" };
+    const payload = {
+      iss: apiKey,
+      sub: String(identity),
+      name: String(displayName || identity).slice(0, 60),
+      jti: `${String(identity).slice(0, 40)}_${now}`,
+      nbf: now - 10,
+      exp: now + 6 * 3600,
+      video: {
+        roomJoin: true,
+        room: String(roomName),
+        canPublish: true,
+        canSubscribe: true,
+        canPublishData: true,
+      },
+    };
+    const b64 = (obj) => Buffer.from(JSON.stringify(obj)).toString("base64url");
+    const data = `${b64(header)}.${b64(payload)}`;
+    const signature = crypto.createHmac("sha256", apiSecret).update(data).digest("base64url");
+    return `${data}.${signature}`;
+  } catch (error) {
+    console.error("[BOUTIQUE] Erreur génération token LiveKit :", error.message);
+    return null;
+  }
+}
+
+app.post("/api/boutique-token", async (req, res) => {
+  try {
+    const callId = String(req.body?.callId || "");
+    const role = String(req.body?.role || "");
+    if (!/^[a-z0-9-]{8,40}$/i.test(callId) || !["caller", "agent", "amina"].includes(role)) {
+      return res.status(400).json({ error: "Paramètres d'appel boutique invalides" });
+    }
+    const reqUserId = String(req.headers["x-user-id"] || "");
+    const reqToken = String(req.headers["authorization"] || "").replace(/^Bearer\s+/i, "");
+    if (!reqUserId || !validateAuthToken(reqUserId, reqToken)) {
+      return res.status(403).json({ error: "Authentification invalide ou expirée" });
+    }
+
+    const roomName = `boutique-${callId}`;
+    const userId = role === "agent"
+      ? `boutique-soleil-${callId}`
+      : role === "amina"
+        ? `Amina-${callId}`
+        : `boutique-caller-${reqUserId}-${callId}`;
+    const token = buildLiveKitRoomToken(
+      roomName,
+      userId,
+      role === "agent"
+        ? "Boutique Soleil"
+        : role === "amina"
+          ? "Amina"
+          : getUserDisplayName(reqUserId) || reqUserId,
+    );
+    if (!token) {
+      return res.status(503).json({ error: "LiveKit non configuré sur ce serveur" });
+    }
+
+    return res.json({ token, url: LIVEKIT_CONFIG.url, roomName });
+  } catch (error) {
+    console.error("Erreur API POST /api/boutique-token :", error);
+    return res.status(500).json({ error: "Impossible de générer le token LiveKit boutique" });
+  }
+});
+
+const boutiqueNotices = new Map([
+  ["BOUTIQUE-SOLEIL", null],
+]);
+
+function getBoutiqueId(value) {
+  return String(value || "BOUTIQUE-SOLEIL").trim().toUpperCase();
+}
+
+app.get("/api/boutique-notice", (req, res) => {
+  const boutiqueId = getBoutiqueId(req.query?.boutiqueId);
+  if (!boutiqueNotices.has(boutiqueId)) boutiqueNotices.set(boutiqueId, null);
+  const boutiqueNotice = boutiqueNotices.get(boutiqueId);
+  res.json({ notice: boutiqueNotice });
+});
+
+app.post("/api/boutique-notice", (req, res) => {
+  const boutiqueId = getBoutiqueId(req.body?.boutiqueId);
+  const callId = String(req.body?.callId || "");
+  const state = String(req.body?.status || req.body?.state || "");
+  if (!/^[a-z0-9-]{8,40}$/i.test(callId) || !["listening", "answering", "answered", "ended"].includes(state)) {
+    return res.status(400).json({ error: "État d'appel boutique invalide" });
+  }
+
+  if (!boutiqueNotices.has(boutiqueId)) boutiqueNotices.set(boutiqueId, null);
+  let boutiqueNotice = boutiqueNotices.get(boutiqueId);
+
+  if (state === "listening") {
+    boutiqueNotice = {
+      callId,
+      state,
+      status: state,
+      message: `Appel en cours pour la ${RESERVED_BOUTIQUES[boutiqueId]?.nom || boutiqueId}. Quelqu’un écoute le message. Tu n’es pas en ligne.`,
+    };
+  } else if (boutiqueNotice?.callId === callId) {
+    if (state === "answering") {
+      boutiqueNotice = { ...boutiqueNotice, state, status: state };
+    } else {
+      boutiqueNotice = {
+        callId,
+        state,
+        status: state,
+        message: state === "answered" ? "Amina est en ligne" : "Appel terminé",
+      };
+    }
+  }
+
+  boutiqueNotices.set(boutiqueId, boutiqueNotice);
+  return res.json({ notice: boutiqueNotice });
+});
+
 // Obtenir une r\u00E9union par ID
 app.get("/api/meeting/:meetingId", async (req, res) => {
   try {

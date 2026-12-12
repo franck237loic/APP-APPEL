@@ -9,10 +9,247 @@
   <link rel="stylesheet" href="css/index.css" />
   <link rel="stylesheet" href="css/style.css" />
   <link rel="stylesheet" href="css/meeting.css?v=7" />
-  <!-- Importmap : résout l'identificateur "three" vers la copie locale
-       (utilisé par les modules ES de js/vendor, cf. js/objets3d.js). -->
+  <style>
+    #boutique-call-screen[hidden],
+    #boutique-interactive-zone[hidden],
+    #boutique-keypad[hidden],
+    #btn-boutique-speak[hidden],
+    #btn-boutique-hangup[hidden] {
+      display: none;
+    }
+
+    #boutique-call-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      overflow: hidden;
+      padding: env(safe-area-inset-top, 36px) 24px env(safe-area-inset-bottom, 32px);
+      background: linear-gradient(180deg, #0f172a 0%, #020617 100%);
+      color: #ffffff;
+      opacity: 0;
+      transition: opacity .18s ease;
+    }
+
+    #boutique-call-screen.is-visible {
+      opacity: 1;
+    }
+
+    .boutique-call-shell {
+      display: flex;
+      width: min(100%, 440px);
+      height: 100%;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .boutique-screen-header {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      text-align: center;
+    }
+
+    .boutique-avatar {
+      display: grid;
+      width: 88px;
+      height: 88px;
+      margin-bottom: 8px;
+      place-items: center;
+      border: 2px solid #38bdf8;
+      border-radius: 50%;
+      background: #1e293b;
+      color: #ffffff;
+      font-size: 32px;
+      font-weight: 750;
+      box-shadow: 0 10px 28px rgba(2, 132, 199, .18);
+    }
+
+    #boutique-screen-name {
+      margin: 0;
+      color: #ffffff;
+      font-size: 26px;
+      font-weight: 750;
+      letter-spacing: -.025em;
+    }
+
+    #boutique-screen-badge {
+      width: fit-content;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: rgba(30, 41, 59, .72);
+      color: #cbd5e1;
+      font-size: 13px;
+      font-weight: 650;
+    }
+
+    #boutique-call-timer {
+      color: #cbd5e1;
+      font-size: 16px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .boutique-screen-center {
+      display: grid;
+      flex: 1;
+      place-items: center;
+      text-align: center;
+    }
+
+    #boutique-contact {
+      max-width: 100%;
+      margin: 0;
+      padding: 12px 16px;
+      border-radius: 14px;
+      background: rgba(30, 41, 59, .7);
+      color: #e2e8f0;
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 1.45;
+      overflow-wrap: anywhere;
+    }
+
+    #boutique-interactive-zone {
+      display: grid;
+      width: 100%;
+      gap: 14px;
+      justify-items: center;
+    }
+
+    #boutique-keypad {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      width: 100%;
+      gap: 10px;
+    }
+
+    #boutique-keypad button,
+    #btn-boutique-speak,
+    #btn-boutique-hangup {
+      border: 0;
+      color: #fff;
+      cursor: pointer;
+      font: inherit;
+      font-weight: 700;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    #boutique-keypad button {
+      display: flex;
+      width: 100%;
+      min-height: 82px;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      padding: 8px 4px;
+      border-radius: 24px;
+      background: rgba(255, 255, 255, .1);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 500;
+      line-height: 1.2;
+    }
+
+    #boutique-keypad button strong {
+      color: #ffffff;
+      font-size: 22px;
+      font-weight: 750;
+      line-height: 1;
+    }
+
+    #boutique-keypad button:active,
+    #btn-boutique-speak:active,
+    #btn-boutique-hangup:active {
+      transform: scale(.96);
+      filter: brightness(.92);
+    }
+
+    #btn-boutique-speak {
+      display: inline-flex;
+      min-height: 48px;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      padding: 10px 22px;
+      border-radius: 999px;
+      background: #0284c7;
+      color: #ffffff;
+    }
+
+    #btn-boutique-speak svg {
+      width: 19px;
+      height: 19px;
+      stroke: currentColor;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-width: 2;
+    }
+
+    #btn-boutique-hangup {
+      display: grid;
+      width: 68px;
+      height: 68px;
+      place-items: center;
+      padding: 0;
+      border-radius: 50%;
+      background: #ef4444;
+      color: #ffffff;
+      box-shadow: 0 10px 28px rgba(239, 68, 68, .32);
+    }
+
+    #btn-boutique-hangup svg {
+      width: 30px;
+      height: 30px;
+      stroke: currentColor;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-width: 2;
+    }
+
+    #boutique-keypad button:focus-visible,
+    #btn-boutique-speak:focus-visible,
+    #btn-boutique-hangup:focus-visible {
+      outline: 3px solid #7ab7ff;
+      outline-offset: 3px;
+    }
+
+    @media (max-height: 620px) {
+      #boutique-call-screen {
+        padding-top: env(safe-area-inset-top, 20px);
+        padding-bottom: env(safe-area-inset-bottom, 20px);
+      }
+
+      .boutique-call-shell {
+        gap: 10px;
+      }
+
+      .boutique-avatar {
+        width: 72px;
+        height: 72px;
+        font-size: 28px;
+      }
+
+      #boutique-keypad button {
+        min-height: 70px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #boutique-call-screen {
+        transition-duration: .01ms;
+      }
+
+    }
+  </style>
   <script type="importmap">
-    { "imports": { "three": "./js/vendor/three.module.min.js" } }
+    { "imports": { "three": "./js/vendor/face3d/three.module.js" } }
   </script>
 </head>
 
@@ -31,6 +268,42 @@
     <section class="meeting-home-section"><div><p class="eyebrow">&Eacute;changez &agrave; plusieurs</p><h2>R&eacute;unions</h2></div><div class="meeting-home-grid"><button id="btn-meeting-instant" class="meeting-home-action" type="button" onclick="startInstantMeeting()"><i class="fa-solid fa-video"></i><span>Nouvelle r&eacute;union</span><small>D&eacute;marrer tout de suite</small></button><button id="btn-meeting-join" class="meeting-home-action" type="button" onclick="showMeetingJoinView()"><i class="fa-solid fa-keyboard"></i><span>Rejoindre avec un code</span><small>Entrer dans une r&eacute;union</small></button><button id="btn-meeting-create" class="meeting-home-action" type="button" onclick="showMeetingCreateView()"><i class="fa-solid fa-calendar-plus"></i><span>Planifier</span><small>Cr&eacute;er un rendez-vous</small></button></div></section>
   </main>
 
+  <div id="boutique-call-screen" hidden aria-hidden="true">
+    <div class="boutique-call-shell">
+      <header class="boutique-screen-header">
+        <div class="boutique-avatar" aria-hidden="true">S</div>
+        <h2 id="boutique-screen-name">Boutique Soleil</h2>
+        <time id="boutique-call-timer" datetime="PT0M0S">00:00</time>
+        <span id="boutique-screen-badge">Assistante vocale</span>
+      </header>
+
+      <div class="boutique-screen-center">
+        <p id="boutique-contact" role="status" aria-live="polite">Connexion à la boutique...</p>
+      </div>
+
+      <div id="boutique-interactive-zone" hidden>
+        <div id="boutique-keypad" hidden>
+          <button type="button" data-response="hours" data-label="Touche 1 : Horaires"><strong>1</strong><span>Horaires</span></button>
+          <button type="button" data-response="address" data-label="Touche 2 : Adresse"><strong>2</strong><span>Adresse</span></button>
+          <button type="button" data-response="salutation" data-label="Touche 0 : Accueil"><strong>0</strong><span>Accueil</span></button>
+        </div>
+        <button id="btn-boutique-speak" type="button" hidden>
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 14.5a3.5 3.5 0 0 0 3.5-3.5V6a3.5 3.5 0 0 0-7 0v5a3.5 3.5 0 0 0 3.5 3.5Z" />
+            <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6" />
+          </svg>
+          <span>Parler</span>
+        </button>
+      </div>
+
+      <button id="btn-boutique-hangup" type="button" aria-label="Raccrocher">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M7.1 3.75h2.3a1.5 1.5 0 0 1 1.46 1.16l.58 2.5a1.5 1.5 0 0 1-.43 1.42L9.5 10.3a13.2 13.2 0 0 0 4.2 4.2l1.47-1.51a1.5 1.5 0 0 1 1.42-.43l2.5.58a1.5 1.5 0 0 1 1.16 1.46v2.3a1.5 1.5 0 0 1-1.5 1.5A15 15 0 0 1 5.6 5.25a1.5 1.5 0 0 1 1.5-1.5Z" />
+        </svg>
+      </button>
+    </div>
+  </div>
+
   <script src="cordova.js"></script>
   <script src="js/effet.js"></script>
   <!-- SDK LiveKit (SFU pour r&#xE9;unions > 6 participants) &#x2014; AVANT CallManager.
@@ -44,13 +317,14 @@
           onerror="var s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/livekit-client@2.13.3/dist/livekit-client.umd.min.js';document.head.appendChild(s);"></script>
   <!-- Adaptateur SFU -->
   <script src="js/MeetingSfu.js"></script>
-  <!-- Objets 3D (accessoires .glb sur la t&#234;te pendant l'appel vid&#233;o) :
-       three.js + MediaPipe charg&#233;s LOCALEMENT (aucun CDN &#224; l'usage).
-       Les modules ES (three, GLTFLoader, vision) sont charg&#233;s au premier
-       usage via import dynamique. Doit &#234;tre charg&#233; AVANT CallManager. -->
+  <!-- Adaptateur LiveKit générique (utilisé par la voix boutique) -->
+  <script src="js/LiveKitManager.js"></script>
   <script src="js/objets3d.js"></script>
   <!-- CallManager remplace l'ancien index.js : HTML+CSS+WebRTC+UI complets -->
   <script src="js/CallManager.js"></script>
+  <!-- Voix boutique : annuaire + assistant d'appel (TTS de la boutique) -->
+  <script src="js/boutiques.js"></script>
+  <script src="js/BoutiqueCall.js"></script>
   <!-- Extensions pour les r&#xE9;unions planifi&#xE9;es -->
   <script src="js/Meetings.js"></script>
 </body>
