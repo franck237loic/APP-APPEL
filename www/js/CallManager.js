@@ -3631,16 +3631,18 @@ button, [role="button"] { cursor: pointer; }
     }
 
     // Voix boutique : les identifiants réservés (BOUTIQUE-*) déclenchent
-    // l'assistante vocale (TTS) au lieu d'un appel WebRTC classique.
+    // l'assistante vocale (TTS) EN PLUS de l'appel classique — le signal
+    // call-user part aussi, donc ça sonne chez le terminal identifié
+    // comme la boutique ; sa décrochage bascule sur l'humain via le hook
+    // dans handleCallAnswered.
     const normalizedTargetId = targetId.trim().toUpperCase();
     const isReservedBoutique = !video && this.reservedBoutiqueIds.has(normalizedTargetId);
     if (isReservedBoutique && typeof window.startBoutiqueCall === "function") {
       window.startBoutiqueCall(normalizedTargetId);
-      return;
     }
 
     this.cleanCallState();
-    this.targetUserId = targetId;
+    this.targetUserId = isReservedBoutique ? normalizedTargetId : targetId;
     this.isVideoCall = video;
 
     this.updateStatus("Initialisation m\u00E9dia...");
