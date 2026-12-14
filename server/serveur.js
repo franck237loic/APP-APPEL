@@ -3268,21 +3268,121 @@ app.get("/api/meeting/:meetingId/sfu-token", async (req, res) => {
 // Reprise du projet app_appel123456 : les identifiants BOUTIQUE-*
 // déclenchent un appel vocal pré-enregistré diffusé via LiveKit.
 // =========================================================
-const RESERVED_BOUTIQUES = {
-  "BOUTIQUE-SOLEIL": {
+// Catalogue multi-boutiques charge depuis server/boutiques.json (tableau),
+// avec repli minimal sur BOUTIQUE-SOLEIL si le fichier est absent ou invalide.
+const RESERVED_BOUTIQUES = {};
+
+try {
+  const fsBoutiques = require("fs");
+  const pathBoutiques = require("path");
+  const catalog = JSON.parse(fsBoutiques.readFileSync(pathBoutiques.join(__dirname, "boutiques.json"), "utf8"));
+  for (const boutique of Array.isArray(catalog) ? catalog : []) {
+    if (boutique?.id) RESERVED_BOUTIQUES[String(boutique.id).trim().toUpperCase()] = boutique;
+  }
+} catch (error) {
+  console.error("Chargement du catalogue boutiques impossible:", error.message);
+}
+
+if (!RESERVED_BOUTIQUES["BOUTIQUE-SOLEIL"]) {
+  RESERVED_BOUTIQUES["BOUTIQUE-SOLEIL"] = {
     id: "BOUTIQUE-SOLEIL",
     nom: "Boutique Soleil",
     agentHumain: "Amina",
     roleAgent: "commandes",
-    audioSalutation: "audio/boutique-salutation.wav",
-    audioHoraires: "audio/boutique-horaires.wav",
-    audioAdresse: "audio/boutique-adresse.wav",
-    audioRepli: "audio/boutique-repli.wav",
-  },
-};
+    voix: "fr-FR-DeniseNeural",
+    textes: {
+      salutation: "Bonjour, vous appelez la boutique Soleil. Amina a été prévenue de votre appel et prendra le relais dès qu'elle se libère. En attendant, je peux vous donner nos horaires d'ouverture ou notre adresse : posez votre question à la voix ou utilisez le clavier.",
+      horaires: "Nous sommes ouverts du lundi au samedi, de 8 h à 18 h. Amina est toujours prévenue de votre appel. Vous pouvez poser une autre question à la voix ou utiliser le clavier.",
+      adresse: "Nous sommes situés au marché central. Amina est toujours prévenue de votre appel. Vous pouvez poser une autre question à la voix ou utiliser le clavier.",
+      repli: "Je peux uniquement vous renseigner sur les horaires d'ouverture et l'adresse de la boutique. Utilisez la voix ou le clavier, ou patientez le temps qu'Amina prenne le relais.",
+    },
+    audios: {
+      salutation: "audio/boutique-salutation.wav",
+      horaires: "audio/boutique-horaires.wav",
+      adresse: "audio/boutique-adresse.wav",
+      repli: "audio/boutique-repli.wav",
+    },
+  };
+}
 
 app.get("/api/boutiques", (req, res) => {
-  res.json(RESERVED_BOUTIQUES);
+  res.json(Object.values(RESERVED_BOUTIQUES));
+});
+
+// TTS serveur (msedge-tts) pour la voix des boutiques — optionnel : si le
+// paquet n'est pas installé, la route répond 503 et le client repli sur WAV.
+let MsEdgeTTS = null;
+let OUTPUT_FORMAT = null;
+try {
+  ({ MsEdgeTTS, OUTPUT_FORMAT } = require("msedge-tts"));
+} catch (error) {
+  console.warn("msedge-tts indisponible : /api/boutique-tts répondra 503");
+}
+
+const boutiqueTtsCache = new Map();
+
+async function generateBoutiqueTts(voice, text) {
+  const tts = new MsEdgeTTS({
+    connectionTimeoutMs: 7000,
+    synthesisTimeoutMs: 7000,
+  });
+  await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+  const { audioStream } = tts.toStream(text);
+  const chunks = [];
+
+  return new Promise((resolve, reject) => {
+    audioStream.on("data", (chunk) => chunks.push(chunk));
+    audioStream.on("end", () => resolve(Buffer.concat(chunks)));
+    audioStream.on("error", reject);
+  });
+}
+
+app.get("/api/boutique-tts", async (req, res) => {
+  if (!MsEdgeTTS) {
+    return res.status(503).json({ error: "Synthèse vocale temporairement indisponible" });
+  }
+  const boutiqueId = getBoutiqueId(req.query?.boutiqueId);
+  const type = String(req.query?.type || "");
+  const validTypes = ["salutation", "horaires", "adresse", "repli"];
+  if (!validTypes.includes(type)) {
+    return res.status(400).json({ error: "Type de texte boutique invalide" });
+  }
+
+  const boutique = RESERVED_BOUTIQUES[boutiqueId];
+  const text = boutique?.textes?.[type];
+  if (!boutique || !text) {
+    return res.status(404).json({ error: "Texte boutique introuvable" });
+  }
+
+  const voice = boutique.voix || "fr-FR-DeniseNeural";
+  const cacheKey = `${boutiqueId}:${type}:${voice}:${text}`;
+  let generation = boutiqueTtsCache.get(cacheKey);
+  if (!generation) {
+    // Une seule génération concurrente par clé : les appels simultanés
+    // partagent la même promesse, supprimée du cache en cas d'échec.
+    generation = Promise.race([
+      generateBoutiqueTts(voice, text),
+      new Promise((_, reject) => {
+        setTimeout(() => reject(new Error("Délai TTS dépassé")), 7000);
+      }),
+    ]);
+    boutiqueTtsCache.set(cacheKey, generation);
+    generation.catch(() => {
+      if (boutiqueTtsCache.get(cacheKey) === generation) boutiqueTtsCache.delete(cacheKey);
+    });
+  }
+
+  try {
+    const buffer = await generation;
+    res.set({
+      "Content-Type": "audio/mpeg",
+      "Cache-Control": "public, max-age=3600",
+    });
+    return res.send(buffer);
+  } catch (error) {
+    console.error("Génération TTS boutique impossible:", error.message);
+    return res.status(503).json({ error: "Synthèse vocale temporairement indisponible" });
+  }
 });
 
 // Token LiveKit pour une room arbitraire (boutique), même signature JWT
@@ -3358,19 +3458,25 @@ app.post("/api/boutique-token", async (req, res) => {
   }
 });
 
-const boutiqueNotices = new Map([
-  ["BOUTIQUE-SOLEIL", null],
-]);
+// Avis d'appel boutique indexés par callId (consultation via GET ?callId=)
+const boutiqueNotices = new Map();
 
 function getBoutiqueId(value) {
   return String(value || "BOUTIQUE-SOLEIL").trim().toUpperCase();
 }
 
 app.get("/api/boutique-notice", (req, res) => {
+  const callId = String(req.query?.callId || "").trim();
+  if (callId) {
+    return res.json({ notice: boutiqueNotices.get(callId) || null });
+  }
+  // Compatibilité anciens clients : consultation par boutique (dernier appel connu)
   const boutiqueId = getBoutiqueId(req.query?.boutiqueId);
-  if (!boutiqueNotices.has(boutiqueId)) boutiqueNotices.set(boutiqueId, null);
-  const boutiqueNotice = boutiqueNotices.get(boutiqueId);
-  res.json({ notice: boutiqueNotice });
+  let boutiqueNotice = null;
+  for (const notice of boutiqueNotices.values()) {
+    if (notice?.boutiqueId === boutiqueId) boutiqueNotice = notice;
+  }
+  return res.json({ notice: boutiqueNotice });
 });
 
 app.post("/api/boutique-notice", (req, res) => {
@@ -3381,14 +3487,14 @@ app.post("/api/boutique-notice", (req, res) => {
     return res.status(400).json({ error: "État d'appel boutique invalide" });
   }
 
-  if (!boutiqueNotices.has(boutiqueId)) boutiqueNotices.set(boutiqueId, null);
-  let boutiqueNotice = boutiqueNotices.get(boutiqueId);
+  let boutiqueNotice = boutiqueNotices.get(callId) || null;
 
   if (state === "listening") {
     boutiqueNotice = {
       callId,
       state,
       status: state,
+      boutiqueId,
       message: `Appel en cours pour la ${RESERVED_BOUTIQUES[boutiqueId]?.nom || boutiqueId}. Quelqu’un écoute le message. Tu n’es pas en ligne.`,
     };
   } else if (boutiqueNotice?.callId === callId) {
@@ -3399,12 +3505,22 @@ app.post("/api/boutique-notice", (req, res) => {
         callId,
         state,
         status: state,
+        boutiqueId,
         message: state === "answered" ? "Amina est en ligne" : "Appel terminé",
       };
     }
   }
 
-  boutiqueNotices.set(boutiqueId, boutiqueNotice);
+  boutiqueNotices.set(callId, boutiqueNotice);
+
+  // Éviction légère : les avis terminés partent en premier quand la map grossit
+  if (boutiqueNotices.size > 500) {
+    for (const [key, notice] of boutiqueNotices) {
+      if (boutiqueNotices.size <= 400) break;
+      if (notice?.status === "ended") boutiqueNotices.delete(key);
+    }
+  }
+
   return res.json({ notice: boutiqueNotice });
 });
 

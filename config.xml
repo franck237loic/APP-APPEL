@@ -35,6 +35,18 @@
         </config-file>
     </platform>
 
+    <!-- AJOUT : visibilité du service TTS Android (Android 11+) requise par
+         cordova-plugin-tts-advanced pour la voix de la boutique -->
+    <platform name="android">
+        <config-file target="AndroidManifest.xml" parent="/*">
+            <queries>
+                <intent>
+                    <action android:name="android.intent.action.TTS_SERVICE" />
+                </intent>
+            </queries>
+        </config-file>
+    </platform>
+
     <!-- iOS: URL Scheme -->
     <platform name="ios">
         <config-file target="*-Info.plist" parent="CFBundleURLTypes">

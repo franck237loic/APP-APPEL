@@ -1891,7 +1891,11 @@ button, [role="button"] { cursor: pointer; }
     fetch(`${CallManager.HTTP_SERVER_URL}/api/boutiques`, { cache: "no-store" })
       .then((response) => response.ok ? response.json() : {})
       .then((boutiques) => {
-        Object.keys(boutiques).forEach((id) => this.reservedBoutiqueIds.add(id.toUpperCase()));
+        // Le catalogue peut etre un tableau (boutiques.json) ou un objet indexe par id
+        const catalog = Array.isArray(boutiques) ? boutiques : Object.values(boutiques);
+        catalog.forEach((boutique) => {
+          if (boutique?.id) this.reservedBoutiqueIds.add(String(boutique.id).trim().toUpperCase());
+        });
       })
       .catch((error) => console.warn("Chargement des boutiques réservées impossible:", error));
     this.targetUserId = null;
@@ -10453,7 +10457,8 @@ window.disconnectWebSocket = () => {
   callManager.stopHeartbeat();
   clearTimeout(callManager.reconnectTimer);
 
-  const wsPlugin = window.CordovaWebsocketPlugin || cordova?.plugins?.CordovaWebsocketPlugin;
+  const wsPlugin = window.CordovaWebsocketPlugin ||
+    (typeof cordova !== "undefined" ? cordova?.plugins?.CordovaWebsocketPlugin : undefined);
 
   // Fallback pour le navigateur
   if (!window.cordova || !wsPlugin) {

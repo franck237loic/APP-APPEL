@@ -1,0 +1,40 @@
+[
+  {
+    "id": "BOUTIQUE-SOLEIL",
+    "nom": "Boutique Soleil",
+    "agentHumain": "Amina",
+    "roleAgent": "Responsable",
+    "voix": "fr-FR-DeniseNeural",
+    "textes": {
+      "salutation": "Bonjour, vous appelez la boutique Soleil. Amina a été prévenue de votre appel et prendra le relais dès qu'elle se libère. En attendant, je peux vous donner nos horaires d'ouverture ou notre adresse : posez votre question à la voix ou utilisez le clavier.",
+      "horaires": "Nous sommes ouverts du lundi au samedi, de 8 h à 18 h. Amina est toujours prévenue de votre appel. Vous pouvez poser une autre question à la voix ou utiliser le clavier.",
+      "adresse": "Nous sommes situés au marché central. Amina est toujours prévenue de votre appel. Vous pouvez poser une autre question à la voix ou utiliser le clavier.",
+      "repli": "Je peux uniquement vous renseigner sur les horaires d'ouverture et l'adresse de la boutique. Utilisez la voix ou le clavier, ou patientez le temps qu'Amina prenne le relais."
+    },
+    "audios": {
+      "salutation": "audio/boutique-salutation.wav",
+      "horaires": "audio/boutique-horaires.wav",
+      "adresse": "audio/boutique-adresse.wav",
+      "repli": "audio/boutique-repli.wav"
+    }
+  },
+  {
+    "id": "BOUTIQUE-LUNE",
+    "nom": "Boutique Lune",
+    "agentHumain": "Karim",
+    "roleAgent": "Conseiller",
+    "voix": "fr-FR-HenriNeural",
+    "textes": {
+      "salutation": "Bonjour, vous appelez la boutique Lune. Karim a été prévenu de votre appel et prendra le relais dès qu'il se libère. En attendant, je peux vous donner nos horaires d'ouverture ou notre adresse : posez votre question à la voix ou utilisez le clavier.",
+      "horaires": "Nous sommes ouverts du lundi au samedi, de 9 h à 19 h. Karim est toujours prévenu de votre appel. Vous pouvez poser une autre question à la voix ou utiliser le clavier.",
+      "adresse": "Nous sommes situés avenue de l'Indépendance. Karim est toujours prévenu de votre appel. Vous pouvez poser une autre question à la voix ou utiliser le clavier.",
+      "repli": "Je peux uniquement vous renseigner sur les horaires d'ouverture et l'adresse de la boutique. Utilisez la voix ou le clavier, ou patientez le temps que Karim prenne le relais."
+    },
+    "audios": {
+      "salutation": "audio/boutique-salutation.wav",
+      "horaires": "audio/boutique-horaires.wav",
+      "adresse": "audio/boutique-adresse.wav",
+      "repli": "audio/boutique-repli.wav"
+    }
+  }
+]

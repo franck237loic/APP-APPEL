@@ -20,6 +20,7 @@
     "express": "^4.18.2",
     "firebase-admin": "^11.11.0",
     "livekit-server-sdk": "^2.20.1",
+    "msedge-tts": "^2.1.1",
     "three": "0.171.0",
     "ws": "^8.14.2"
   },
@@ -38,7 +39,8 @@
     "cordova-plugin-file": "^8.1.3",
     "cordova-plugin-media-capture": "^6.0.0",
     "cordova-plugin-native-call-media": "file:local_plugins/cordova-plugin-native-call-media",
-    "cordova-plugin-screenshare-live": "file:local_plugins/cordova-plugin-screenshare-live"
+    "cordova-plugin-screenshare-live": "file:local_plugins/cordova-plugin-screenshare-live",
+    "cordova-plugin-tts-advanced": "file:local_plugins/cordova-plugin-tts-advanced"
   },
   "cordova": {
     "platforms": [
@@ -58,6 +60,7 @@
       "cordova-plugin-audioroute": {},
       "cordova-plugin-native-call-media": {},
       "cordova-plugin-screenshare-live": {},
+      "cordova-plugin-tts-advanced": {},
       "cordova-plugin-customurlscheme": {
         "URL_SCHEME": "callapp",
         "ANDROID_SCHEME": " ",
