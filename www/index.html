@@ -220,6 +220,40 @@
       outline-offset: 3px;
     }
 
+    /* Editeur des textes de la boutique (terminaux BOUTIQUE-*) */
+    #boutique-editor-card .boutique-editor-fields {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin: 14px 0;
+    }
+
+    #boutique-editor-card label {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    #boutique-editor-card textarea {
+      width: 100%;
+      resize: vertical;
+      padding: 10px 12px;
+      border: 1px solid var(--border, #d8dee6);
+      border-radius: 10px;
+      font: inherit;
+      font-weight: 400;
+      background: var(--surface, #fff);
+      color: var(--text, #16222e);
+    }
+
+    #boutique-config-status {
+      min-height: 1.2em;
+      margin-top: 8px;
+      font-size: 13px;
+    }
+
     @media (max-height: 620px) {
       #boutique-call-screen {
         padding-top: env(safe-area-inset-top, 20px);
@@ -266,6 +300,18 @@
     <section class="card id-card" aria-label="Identifiant du terminal"><div><span class="label">Votre identifiant</span><div id="my-id-display" class="id-box">G&eacute;n&eacute;ration...</div></div><button id="btn-copy" class="btn btn-secondary" type="button" onclick="copyMyId()" aria-label="Copier mon identifiant"><i class="fa-regular fa-copy"></i> Copier l'ID</button></section>
     <section class="card" aria-label="Identification manuelle"><div><p class="eyebrow">Identification</p><label class="sr-only" for="manual-user-id">Identifiant &agrave; utiliser</label><input type="text" id="manual-user-id" placeholder="Saisir un identifiant" autocomplete="off"/><button id="btn-identify-user" class="btn btn-secondary" type="button">S'identifier</button></div></section>
     <section class="card call-card"><div><p class="eyebrow">Communication directe</p><h2>Appeler</h2></div><label class="sr-only" for="target-id-input">Identifiant &agrave; appeler</label><input type="text" id="target-id-input" placeholder="Saisir un identifiant" autocomplete="off"/><div class="actions"><button id="btn-call" class="btn btn-primary" type="button" onclick="makeCall()"><i class="fa-solid fa-phone"></i> Audio</button><button id="btn-video-call" class="btn btn-secondary" type="button" onclick="makeVideoCall()"><i class="fa-solid fa-video"></i> Vid&eacute;o</button></div></section>
+    <section class="card" id="boutique-editor-card" aria-label="Personnalisation de la boutique" hidden>
+      <p class="eyebrow">Ma boutique</p>
+      <h2>Personnaliser mes textes</h2>
+      <div class="boutique-editor-fields">
+        <label>Salutation<textarea id="boutique-texte-salutation" maxlength="500" rows="3" placeholder="Bonjour, vous appelez..."></textarea></label>
+        <label>Horaires<textarea id="boutique-texte-horaires" maxlength="500" rows="2" placeholder="Nous sommes ouverts..."></textarea></label>
+        <label>Adresse<textarea id="boutique-texte-adresse" maxlength="500" rows="2" placeholder="Nous sommes situés..."></textarea></label>
+        <label>Réponse par défaut<textarea id="boutique-texte-repli" maxlength="500" rows="2" placeholder="Je peux uniquement vous renseigner sur..."></textarea></label>
+      </div>
+      <div class="actions"><button id="btn-boutique-config-save" class="btn btn-primary" type="button"><i class="fa-solid fa-floppy-disk"></i> Enregistrer</button></div>
+      <p id="boutique-config-status" role="status" aria-live="polite"></p>
+    </section>
     <section class="meeting-home-section"><div><p class="eyebrow">&Eacute;changez &agrave; plusieurs</p><h2>R&eacute;unions</h2></div><div class="meeting-home-grid"><button id="btn-meeting-instant" class="meeting-home-action" type="button" onclick="startInstantMeeting()"><i class="fa-solid fa-video"></i><span>Nouvelle r&eacute;union</span><small>D&eacute;marrer tout de suite</small></button><button id="btn-meeting-join" class="meeting-home-action" type="button" onclick="showMeetingJoinView()"><i class="fa-solid fa-keyboard"></i><span>Rejoindre avec un code</span><small>Entrer dans une r&eacute;union</small></button><button id="btn-meeting-create" class="meeting-home-action" type="button" onclick="showMeetingCreateView()"><i class="fa-solid fa-calendar-plus"></i><span>Planifier</span><small>Cr&eacute;er un rendez-vous</small></button></div></section>
   </main>
 

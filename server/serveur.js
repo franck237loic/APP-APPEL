@@ -3385,6 +3385,76 @@ app.get("/api/boutique-tts", async (req, res) => {
   }
 });
 
+// Personnalisation des textes par la boutique elle-même : un terminal
+// authentifié sous BOUTIQUE-* peut mettre à jour ses propres textes.
+app.post("/api/boutique-config", (req, res) => {
+  const reqUserId = String(req.headers["x-user-id"] || "");
+  const reqToken = String(req.headers["authorization"] || "").replace(/^Bearer\s+/i, "");
+  if (!reqUserId || !validateAuthToken(reqUserId, reqToken)) {
+    return res.status(403).json({ error: "Authentification invalide ou expirée" });
+  }
+
+  const boutiqueId = getBoutiqueId(reqUserId);
+  const boutique = RESERVED_BOUTIQUES[boutiqueId];
+  if (!boutique) {
+    return res.status(404).json({ error: "Boutique inconnue : seul un identifiant BOUTIQUE-* enregistré peut personnaliser ses textes" });
+  }
+
+  const textes = req.body?.textes;
+  if (!textes || typeof textes !== "object" || Array.isArray(textes)) {
+    return res.status(400).json({ error: "Champ 'textes' requis" });
+  }
+  const validTypes = ["salutation", "horaires", "adresse", "repli"];
+  const clean = {};
+  for (const type of validTypes) {
+    if (textes[type] === undefined) continue;
+    const value = String(textes[type]).trim();
+    if (!value) continue;
+    if (value.length > 500) {
+      return res.status(400).json({ error: `Texte '${type}' trop long (500 caractères max)` });
+    }
+    clean[type] = value;
+  }
+  if (Object.keys(clean).length === 0) {
+    return res.status(400).json({ error: "Aucun texte fourni" });
+  }
+
+  boutique.textes = { ...(boutique.textes || {}), ...clean };
+
+  // Le cache TTS est indexé par texte : on purge les entrées de la boutique
+  // pour que la nouvelle formulation soit synthétisée au prochain appel.
+  for (const key of boutiqueTtsCache.keys()) {
+    if (key.startsWith(`${boutiqueId}:`)) boutiqueTtsCache.delete(key);
+  }
+
+  // Persistance dans server/boutiques.json — disque éphémère sur Render :
+  // les modifications repartent du catalogue par défaut au redéploiement.
+  try {
+    const fsConfig = require("fs");
+    const pathConfig = require("path");
+    const catalogPath = pathConfig.join(__dirname, "boutiques.json");
+    let catalog = [];
+    try {
+      catalog = JSON.parse(fsConfig.readFileSync(catalogPath, "utf8"));
+      if (!Array.isArray(catalog)) catalog = [];
+    } catch (_) {
+      catalog = [];
+    }
+    const entry = catalog.find((item) => String(item?.id || "").trim().toUpperCase() === boutiqueId);
+    if (entry) {
+      entry.textes = { ...(entry.textes || {}), ...clean };
+    } else {
+      catalog.push({ ...boutique, textes: { ...boutique.textes } });
+    }
+    fsConfig.writeFileSync(catalogPath, JSON.stringify(catalog, null, 2));
+  } catch (error) {
+    console.error("Écriture de boutiques.json impossible:", error.message);
+    // La personnalisation reste active en mémoire même si l'écriture échoue
+  }
+
+  return res.json({ ok: true, boutique: { id: boutiqueId, textes: boutique.textes } });
+});
+
 // Token LiveKit pour une room arbitraire (boutique), même signature JWT
 // HS256 que buildLiveKitToken mais sans préfixe "meeting_".
 function buildLiveKitRoomToken(roomName, identity, displayName) {

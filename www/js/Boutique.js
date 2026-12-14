@@ -185,6 +185,102 @@ class Boutique {
 
     window.startBoutiqueCall = (boutiqueId) => this.startCall(boutiqueId);
     window.stopBoutiqueForHumanTakeover = () => this.stopForHumanTakeover();
+
+    this.initBoutiqueEditor();
+  }
+
+  // ---- Editeur des textes : visible uniquement pour un terminal BOUTIQUE-* ----
+
+  currentBoutiqueTerminalId() {
+    return String(
+      (typeof callManager !== "undefined" && callManager.myId) ||
+      localStorage.getItem("myUserID") || ""
+    ).trim().toUpperCase();
+  }
+
+  initBoutiqueEditor() {
+    this.editorCard = document.getElementById("boutique-editor-card");
+    if (!this.editorCard) return;
+    this.editorFields = {
+      salutation: document.getElementById("boutique-texte-salutation"),
+      horaires: document.getElementById("boutique-texte-horaires"),
+      adresse: document.getElementById("boutique-texte-adresse"),
+      repli: document.getElementById("boutique-texte-repli"),
+    };
+    this.editorStatus = document.getElementById("boutique-config-status");
+    this.editorLoadedFor = null;
+    document.getElementById("btn-boutique-config-save")
+      .addEventListener("click", () => this.saveBoutiqueTextes());
+
+    // Surveillance legere de l'identifiant connecte : la carte n'apparait que
+    // pour un identifiant BOUTIQUE-* et charge ses textes une seule fois.
+    this.editorVisibilityTimer = window.setInterval(async () => {
+      const myId = this.currentBoutiqueTerminalId();
+      const visible = /^BOUTIQUE-/.test(myId);
+      this.editorCard.hidden = !visible;
+      if (visible && this.editorLoadedFor !== myId) {
+        this.editorLoadedFor = myId;
+        await this.loadBoutiqueTextes(myId);
+      }
+    }, 2000);
+  }
+
+  async loadBoutiqueTextes(boutiqueId) {
+    try {
+      const boutique = await this.fetchBoutique(boutiqueId);
+      const textes = boutique.textes || BOUTIQUE_TTS_FALLBACK[boutiqueId]?.textes || {};
+      for (const [type, field] of Object.entries(this.editorFields)) {
+        field.value = textes[type] || "";
+      }
+      if (this.editorStatus) this.editorStatus.textContent = "";
+    } catch (error) {
+      console.warn("Chargement des textes boutique impossible:", error);
+      if (this.editorStatus) this.editorStatus.textContent = "Chargement des textes impossible.";
+    }
+  }
+
+  async saveBoutiqueTextes() {
+    const boutiqueId = this.currentBoutiqueTerminalId();
+    if (!/^BOUTIQUE-/.test(boutiqueId)) return;
+    if (!window.callManager || !callManager.myId || !callManager.authToken) {
+      if (this.editorStatus) this.editorStatus.textContent = "Connectez-vous avant d'enregistrer.";
+      return;
+    }
+
+    const textes = {};
+    for (const [type, field] of Object.entries(this.editorFields)) {
+      const value = field.value.trim();
+      if (value) textes[type] = value;
+    }
+    if (Object.keys(textes).length === 0) {
+      if (this.editorStatus) this.editorStatus.textContent = "Aucun texte à enregistrer.";
+      return;
+    }
+
+    const saveButton = document.getElementById("btn-boutique-config-save");
+    saveButton.disabled = true;
+    if (this.editorStatus) this.editorStatus.textContent = "Enregistrement...";
+    try {
+      const response = await fetch(`${this.apiBaseUrl}/api/boutique-config`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${callManager.authToken}`,
+          "X-User-Id": callManager.myId,
+        },
+        body: JSON.stringify({ textes }),
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.error || `HTTP ${response.status}`);
+      }
+      if (this.editorStatus) this.editorStatus.textContent = "Textes enregistrés.";
+    } catch (error) {
+      console.error("Enregistrement des textes boutique impossible:", error);
+      if (this.editorStatus) this.editorStatus.textContent = `Échec : ${error.message}`;
+    } finally {
+      saveButton.disabled = false;
+    }
   }
 
   hasNativeTts() {
