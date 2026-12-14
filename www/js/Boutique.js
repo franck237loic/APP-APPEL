@@ -4,13 +4,16 @@
  * Boutique.js — tout le module "boutique" en une seule classe.
  *
  * Deux modes, choisis au chargement selon la page :
- *  - CLIENT  (index.html / Cordova)  : ecran d'appel, avis serveur, LiveKit cote
- *    appelant, reconnaissance vocale, hote de la voix (iframe ou popup).
- *  - AGENT   (boutique-agent.html)   : la "voix de la boutique" — rejoint la room
- *    LiveKit et diffuse les fichiers audio de reponse.
+ *  - CLIENT  (index.html / Cordova)  : ecran d'appel, TTS hybride (voix native
+ *    Android via cordova-plugin-tts-advanced, sinon agent LiveKit), catalogue
+ *    multi-boutiques via GET /api/boutiques, reconnaissance vocale, hote de la
+ *    voix (iframe ou popup).
+ *  - AGENT   (boutique-agent.html)   : la "voix de la boutique" — rejoint la
+ *    room LiveKit et diffuse les reponses : TTS serveur (msedge-tts) avec
+ *    repli sur les fichiers WAV locaux.
  *
- * Exports de compatibilite : window.BOUTIQUES, window.startBoutiqueCall,
- * window.stopBoutiqueForHumanTakeover.
+ * Exports de compatibilite : window.BOUTIQUES, window.Boutique,
+ * window.startBoutiqueCall, window.stopBoutiqueForHumanTakeover.
  */
 
 const BOUTIQUE_DATA = {
@@ -25,12 +28,37 @@ const BOUTIQUE_DATA = {
   }
 };
 
+// Textes de secours du TTS natif si le catalogue serveur est indisponible.
+const BOUTIQUE_TTS_FALLBACK = {
+  "BOUTIQUE-SOLEIL": {
+    nom: "Boutique Soleil",
+    textes: {
+      salutation: "Bonjour, vous appelez la boutique Soleil.",
+      horaires: "Nous sommes ouverts du lundi au samedi, de 8 h à 18 h.",
+      adresse: "Nous sommes situés au marché central.",
+      repli: "Je peux uniquement vous renseigner sur les horaires d'ouverture et l'adresse de la boutique.",
+    },
+  },
+  "BOUTIQUE-LUNE": {
+    nom: "Boutique Lune",
+    textes: {
+      salutation: "Bonjour, vous appelez la boutique Lune.",
+      horaires: "Nous sommes ouverts du lundi au samedi, de 9 h à 19 h.",
+      adresse: "Nous sommes situés avenue de l'Indépendance.",
+      repli: "Je peux uniquement vous renseigner sur les horaires d'ouverture et l'adresse de la boutique.",
+    },
+  },
+};
+
 class Boutique {
   static BOUTIQUES = BOUTIQUE_DATA;
 
   constructor() {
     // ---- etat partagé ----
     this.livekit = null;
+    this.apiBaseUrl =
+      (typeof CallManager !== "undefined" && CallManager.HTTP_SERVER_URL) ||
+      "https://app-appel.onrender.com";
 
     // ---- etat CLIENT ----
     this.agentWindow = null;
@@ -47,6 +75,10 @@ class Boutique {
     this.screenHideTimer = null;
     this.callCancelled = false;
     this.noticePollInterval = null;
+    this.nativeMode = false;
+    this.nativeTexts = null;
+    this.nativeInactivityTimer = null;
+    this.nativeVoicesLogged = false;
 
     // ---- etat AGENT ----
     this.room = null;
@@ -58,6 +90,37 @@ class Boutique {
     this.responseGeneration = 0;
     this.isAnswered = false;
     this.isFinished = false;
+    this.agentCallId = null;
+    this.agentBoutiqueId = null;
+    this.agentUserId = null;
+    this.agentAuthToken = null;
+    this.agentAudioFiles = {
+      salutation: "audio/boutique-salutation.wav",
+      horaires: "audio/boutique-horaires.wav",
+      adresse: "audio/boutique-adresse.wav",
+      repli: "audio/boutique-repli.wav",
+    };
+    this.agentAudioCache = new Map();
+    this.statusEl = null;
+  }
+
+  // =========================================================
+  // COMMUN — catalogue multi-boutiques
+  // =========================================================
+
+  async fetchBoutique(boutiqueId) {
+    try {
+      const response = await fetch(`${this.apiBaseUrl}/api/boutiques`, { cache: "no-store" });
+      if (!response.ok) throw new Error(`Catalogue boutiques impossible (HTTP ${response.status})`);
+      const catalog = await response.json();
+      const boutiques = Array.isArray(catalog) ? catalog : Object.values(catalog);
+      return boutiques.find((boutique) =>
+        String(boutique?.id || "").trim().toUpperCase() === boutiqueId
+      ) || window.BOUTIQUES?.soleil || {};
+    } catch (error) {
+      console.warn("Chargement de la fiche boutique impossible:", error);
+      return BOUTIQUE_TTS_FALLBACK[boutiqueId] || BOUTIQUE_TTS_FALLBACK["BOUTIQUE-SOLEIL"];
+    }
   }
 
   // =========================================================
@@ -76,9 +139,6 @@ class Boutique {
     this.hangupButton = document.getElementById("btn-boutique-hangup");
     this.keypad = document.getElementById("boutique-keypad");
     this.speakButton = document.getElementById("btn-boutique-speak");
-    this.apiBaseUrl =
-      (typeof CallManager !== "undefined" && CallManager.HTTP_SERVER_URL) ||
-      "https://app-appel.onrender.com";
 
     window.addEventListener("pagehide", () => {
       if (this.noticeStarted && !this.noticeEnded) {
@@ -96,7 +156,22 @@ class Boutique {
 
     this.keypad.addEventListener("click", (event) => {
       const target = event.target.closest("button[data-response]");
-      if (!target || this.noticeEnded || this.aminaAnswered || !this.answerChannel) return;
+      if (!target || this.noticeEnded || this.aminaAnswered) return;
+      if (this.nativeMode) {
+        const type = target.dataset.response === "hours"
+          ? "horaires"
+          : target.dataset.response === "address"
+            ? "adresse"
+            : target.dataset.response === "salutation"
+              ? "salutation"
+              : "repli";
+        this.contact.textContent = target.dataset.label;
+        this.contact.hidden = false;
+        this.stopNativeInactivityTimer();
+        this.speakLocalTts(this.nativeTexts[type]).finally(() => this.startNativeInactivityTimer());
+        return;
+      }
+      if (!this.answerChannel) return;
       this.stopRecognition();
       this.updateSpeakButton();
       this.contact.textContent = target.dataset.label;
@@ -110,6 +185,67 @@ class Boutique {
 
     window.startBoutiqueCall = (boutiqueId) => this.startCall(boutiqueId);
     window.stopBoutiqueForHumanTakeover = () => this.stopForHumanTakeover();
+  }
+
+  hasNativeTts() {
+    return Boolean(window.TTS && typeof window.TTS.speak === "function");
+  }
+
+  async logFrenchTtsVoices() {
+    if (this.nativeVoicesLogged || typeof window.TTS.getVoices !== "function") return;
+    this.nativeVoicesLogged = true;
+    try {
+      const voices = await window.TTS.getVoices();
+      console.log("Voix françaises TTS:", (voices || []).filter((voice) =>
+        String(voice?.locale || voice?.language || voice?.id || "").toLowerCase().includes("fr")
+      ));
+    } catch (error) {
+      console.warn("Liste des voix TTS indisponible:", error);
+    }
+  }
+
+  async speakLocalTts(text) {
+    if (!this.nativeMode || !text) return;
+    this.stopRecognition();
+    try {
+      await window.TTS.speak({
+        text,
+        locale: "fr-FR",
+        rate: 1.0,
+        cancel: true,
+      });
+    } catch (error) {
+      console.warn("Lecture TTS native impossible:", error);
+    } finally {
+      if (!this.noticeEnded && !this.callCancelled) {
+        this.startQuestionRecognition();
+      }
+    }
+  }
+
+  stopLocalTts() {
+    if (!this.nativeMode || !window.TTS || typeof window.TTS.stop !== "function") return;
+    try {
+      window.TTS.stop();
+    } catch (_) {}
+  }
+
+  startNativeInactivityTimer() {
+    this.stopNativeInactivityTimer();
+    this.nativeInactivityTimer = window.setTimeout(() => {
+      this.nativeInactivityTimer = null;
+      this.stopLocalTts();
+      this.stopRecognition();
+      this.stopCallTimer();
+      this.hideControls();
+    }, 60000);
+  }
+
+  stopNativeInactivityTimer() {
+    if (this.nativeInactivityTimer !== null) {
+      window.clearTimeout(this.nativeInactivityTimer);
+      this.nativeInactivityTimer = null;
+    }
   }
 
   async updateNotice(state, keepalive) {
@@ -161,11 +297,24 @@ class Boutique {
     this.noticeEnded = false;
     this.aminaAnswered = false;
     this.callCancelled = false;
-    const boutique = window.BOUTIQUES?.soleil || {};
-    this.showScreen(boutique);
-    this.hangupButton.hidden = false;
+    this.nativeMode = this.hasNativeTts();
 
     try {
+      const boutique = await this.fetchBoutique(normalizedBoutiqueId);
+      this.showScreen(boutique);
+      this.hangupButton.hidden = false;
+      const fallbackTexts = BOUTIQUE_TTS_FALLBACK[normalizedBoutiqueId]?.textes || {};
+      this.nativeTexts = {
+        ...fallbackTexts,
+        ...(boutique.textes || {}),
+      };
+      if (this.nativeMode) {
+        this.logFrenchTtsVoices();
+        this.showInteractive();
+        await this.speakLocalTts(this.nativeTexts.salutation);
+        this.startNativeInactivityTimer();
+        return;
+      }
       if (!(window.SpeechRecognition || window.webkitSpeechRecognition)) {
         throw new Error("La reconnaissance vocale fr-FR est absente de ce navigateur.");
       }
@@ -282,6 +431,13 @@ class Boutique {
     this.noticeEnded = true;
     this.stopRecognition();
     this.updateSpeakButton();
+    if (this.nativeMode) {
+      this.stopLocalTts();
+      this.stopNativeInactivityTimer();
+      this.hideControls();
+      if (typeof window.hangUp === "function") window.hangUp(true);
+      return;
+    }
     if (this.answerChannel) {
       this.answerChannel.postMessage({ type: "hangup", callId: this.callId });
       this.answerChannel.close();
@@ -312,6 +468,7 @@ class Boutique {
     this.keypad.hidden = true;
     this.speakButton.hidden = true;
     this.contact.hidden = true;
+    this.stopNativeInactivityTimer();
     window.__boutiqueCallActive = false;
     this.button.disabled = false;
     this.hideScreen();
@@ -321,7 +478,7 @@ class Boutique {
     this.stopNoticePolling();
     this.noticePollInterval = window.setInterval(async () => {
       try {
-        const response = await fetch(`${this.apiBaseUrl}/api/boutique-notice?boutiqueId=${encodeURIComponent(this.currentBoutiqueId)}`, {
+        const response = await fetch(`${this.apiBaseUrl}/api/boutique-notice?callId=${encodeURIComponent(this.callId)}`, {
           cache: "no-store",
         });
         if (!response.ok) return;
@@ -354,6 +511,13 @@ class Boutique {
     if (this.noticeEnded) return;
     this.noticeEnded = true;
     this.callCancelled = true;
+    if (this.nativeMode) {
+      this.stopLocalTts();
+      this.stopNativeInactivityTimer();
+      this.stopRecognition();
+      this.hideControls();
+      return;
+    }
     this.stopRecognition();
     this.stopNoticePolling();
     if (this.answerChannel) {
@@ -567,7 +731,7 @@ class Boutique {
       this.showNoTranscript();
       return;
     }
-    if (this.aminaAnswered || this.noticeEnded || !this.answerChannel) return;
+    if (this.aminaAnswered || this.noticeEnded) return;
     this.disableSpeakButton();
     this.contact.textContent = phrase;
     this.contact.hidden = false;
@@ -581,7 +745,17 @@ class Boutique {
       : normalized.includes("adresse") || /\bou\b/.test(normalized)
         ? "address"
         : "fallback";
-    this.answerChannel.postMessage({ type: "question-result", response, callId: this.callId });
+    if (this.nativeMode) {
+      const type = response === "hours"
+        ? "horaires"
+        : response === "address"
+          ? "adresse"
+          : "repli";
+      this.stopNativeInactivityTimer();
+      this.speakLocalTts(this.nativeTexts[type]).finally(() => this.startNativeInactivityTimer());
+    } else if (this.answerChannel) {
+      this.answerChannel.postMessage({ type: "question-result", response, callId: this.callId });
+    }
     this.stopRecognition();
     this.updateSpeakButton();
   }
@@ -606,16 +780,16 @@ class Boutique {
   async runAgent() {
     const params = new URLSearchParams(window.location.search);
     const callId = params.get("callId");
-    const boutiqueId = params.get("boutiqueId") || "BOUTIQUE-SOLEIL";
+    const boutiqueId = (params.get("boutiqueId") || "BOUTIQUE-SOLEIL").trim().toUpperCase();
     const userId = localStorage.getItem("myUserID");
     const authToken = localStorage.getItem("app_auth_token");
-    const apiBaseUrl = (params.get("server") || "https://app-appel.onrender.com").replace(/\/+$/, "");
+    const apiBaseUrl = (params.get("server") || this.apiBaseUrl).replace(/\/+$/, "");
     const status = document.getElementById("boutique-agent-status");
     this.agentCallId = callId;
     this.agentBoutiqueId = boutiqueId;
     this.agentUserId = userId;
     this.agentAuthToken = authToken;
-    this.agentApiBaseUrl = apiBaseUrl;
+    this.apiBaseUrl = apiBaseUrl;
     this.statusEl = status;
 
     try {
@@ -624,8 +798,8 @@ class Boutique {
       }
 
       this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
-      const salutationPromise = this.decodeAudio("audio/boutique-salutation.wav");
-      const tokenResponse = await fetch(`${apiBaseUrl}/api/boutique-token`, {
+      const boutiquePromise = this.fetchBoutique(boutiqueId);
+      const tokenResponsePromise = fetch(`${apiBaseUrl}/api/boutique-token`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -634,6 +808,12 @@ class Boutique {
         },
         body: JSON.stringify({ callId, role: "agent" }),
       });
+      const [boutique, tokenResponse] = await Promise.all([
+        boutiquePromise,
+        tokenResponsePromise,
+      ]);
+      this.agentAudioFiles = { ...this.agentAudioFiles, ...(boutique.audios || {}) };
+      const salutationPromise = this.preloadAudio("salutation");
       if (!tokenResponse.ok) {
         const error = await tokenResponse.json().catch(() => ({}));
         throw new Error(error.error || `HTTP ${tokenResponse.status}`);
@@ -675,7 +855,7 @@ class Boutique {
 
       this.noticePoll = window.setInterval(async () => {
         try {
-          const response = await fetch(`${apiBaseUrl}/api/boutique-notice?boutiqueId=${encodeURIComponent(boutiqueId)}`, {
+          const response = await fetch(`${apiBaseUrl}/api/boutique-notice?callId=${encodeURIComponent(callId)}`, {
             cache: "no-store",
             headers: {
               "Authorization": `Bearer ${authToken}`,
@@ -701,7 +881,7 @@ class Boutique {
         }
       }, 1000);
 
-      await this.playAudio("audio/boutique-salutation.wav", () => {
+      await this.playAudio("salutation", () => {
         status.textContent = "En attente de la question.";
         this.agentAnswerChannel.postMessage({ type: "salutation-ended", callId });
         this.startInactivityTimer();
@@ -711,10 +891,10 @@ class Boutique {
     }
   }
 
-  async playAudio(file, onEnded, generation, predecodedBuffer) {
+  async playAudio(type, onEnded, generation, predecodedBuffer) {
     if (this.isAnswered || this.isFinished) return;
 
-    const audioBuffer = predecodedBuffer || await this.decodeAudio(file);
+    const audioBuffer = predecodedBuffer || await this.decodeAudio(type);
     if (this.isAnswered || this.isFinished || (generation !== undefined && generation !== this.responseGeneration)) return;
 
     const source = this.audioContext.createBufferSource();
@@ -744,7 +924,7 @@ class Boutique {
       this.completePlayback(playback).catch((error) => console.error("Fin de la phrase audio impossible:", error));
     };
     source.start(0);
-    this.statusEl.textContent = file.endsWith("salutation.wav") ? "La voix boutique salue." : "La voix boutique répond.";
+    this.statusEl.textContent = type === "salutation" ? "La voix boutique salue." : "La voix boutique répond.";
   }
 
   async startResponse(response) {
@@ -753,20 +933,45 @@ class Boutique {
     await this.stopActivePlayback();
 
     const generation = ++this.responseGeneration;
-    const replyFile = response === "hours"
-      ? "audio/boutique-horaires.wav"
+    const type = response === "hours"
+      ? "horaires"
       : response === "address"
-        ? "audio/boutique-adresse.wav"
+        ? "adresse"
         : response === "salutation"
-          ? "audio/boutique-salutation.wav"
-          : "audio/boutique-repli.wav";
-    await this.playAudio(replyFile, () => this.startInactivityTimer(), generation);
+          ? "salutation"
+          : "repli";
+    await this.playAudio(type, () => this.startInactivityTimer(), generation);
   }
 
-  async decodeAudio(file) {
-    const response = await fetch(file);
-    if (!response.ok) throw new Error(`Lecture du fichier audio impossible (HTTP ${response.status})`);
-    return this.audioContext.decodeAudioData(await response.arrayBuffer());
+  async preloadAudio(type) {
+    return this.decodeAudio(type);
+  }
+
+  async decodeAudio(type) {
+    if (this.agentAudioCache.has(type)) return this.agentAudioCache.get(type);
+
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 5000);
+    try {
+      const response = await fetch(
+        `${this.apiBaseUrl}/api/boutique-tts?boutiqueId=${encodeURIComponent(this.agentBoutiqueId)}&type=${encodeURIComponent(type)}`,
+        { signal: controller.signal },
+      );
+      if (!response.ok) throw new Error(`TTS HTTP ${response.status}`);
+      const audioBuffer = await this.audioContext.decodeAudioData(await response.arrayBuffer());
+      this.agentAudioCache.set(type, audioBuffer);
+      return audioBuffer;
+    } catch (error) {
+      console.warn(`TTS boutique indisponible pour ${type}, repli WAV:`, error);
+      const fallbackFile = this.agentAudioFiles[type] || `audio/boutique-${type}.wav`;
+      const response = await fetch(fallbackFile);
+      if (!response.ok) throw new Error(`Lecture du fichier audio impossible (HTTP ${response.status})`);
+      const audioBuffer = await this.audioContext.decodeAudioData(await response.arrayBuffer());
+      this.agentAudioCache.set(type, audioBuffer);
+      return audioBuffer;
+    } finally {
+      window.clearTimeout(timeout);
+    }
   }
 
   async completePlayback(playback) {
@@ -825,7 +1030,7 @@ class Boutique {
   }
 
   async updateNoticeEnded() {
-    const response = await fetch(`${this.agentApiBaseUrl}/api/boutique-notice`, {
+    const response = await fetch(`${this.apiBaseUrl}/api/boutique-notice`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -858,7 +1063,7 @@ class Boutique {
     if (this.statusEl) this.statusEl.textContent = error.message;
     this.stopInactivityTimer();
     if (this.agentCallId && this.agentUserId && this.agentAuthToken) {
-      await fetch(`${this.agentApiBaseUrl}/api/boutique-notice`, {
+      await fetch(`${this.apiBaseUrl}/api/boutique-notice`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
