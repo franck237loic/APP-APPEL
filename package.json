@@ -20,7 +20,7 @@
     "express": "^4.18.2",
     "firebase-admin": "^11.11.0",
     "livekit-server-sdk": "^2.20.1",
-    "msedge-tts": "^2.1.1",
+    "msedge-tts": "file:local_plugins/msedge-tts",
     "three": "0.171.0",
     "ws": "^8.14.2"
   },
