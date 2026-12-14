@@ -1,4 +1,4 @@
-var exec = require('cordova/exec');
+cordova.define("cordova-plugin-native-call-media.LiveHost", function(require, exports, module) { var exec = require('cordova/exec');
 
 function rectOf(el) {
   if (!el) return null;
@@ -262,7 +262,37 @@ MsPeerConnection.prototype.setLocalDescription = function (d) {
 };
 MsPeerConnection.prototype.setRemoteDescription = function (d) {
   var self = this;
-  return this._op('setRemote', { type: d.type, sdp: d.sdp || '' }).then(function (st) { self._apply(st); });
+  return this._op('setRemote', { type: d.type, sdp: d.sdp || '' }).then(function (st) {
+    self._apply(st);
+    if (d.type === 'offer') self._associatePendingLocalTracks();
+  });
+};
+
+// Le moteur natif n'associe pas, au setRemote(offer), les transceivers crees par
+// addTrack avant la description (contrairement a Chrome) : il cree des transceivers
+// recvonly neufs, et l'answer n'envoie alors rien. On migre ici chaque piste locale
+// pendante (transceiver non associe avec sender.track) vers un transceiver neuf de
+// meme nature : setDirection('sendrecv') + replaceTrack, puis on stoppe l'ancien.
+MsPeerConnection.prototype._associatePendingLocalTracks = function () {
+  var self = this;
+  this._tx.slice().forEach(function (t) {
+    var kind = t.sender.track && t.sender.track.kind;
+    if (t.mid !== null || t.stopped || !kind) return;
+    var target = self._tx.filter(function (y) {
+      return y !== t && !y.stopped && y.mid !== null && !y.sender.track &&
+             y.receiver.track.kind === kind &&
+             /^(recvonly|inactive)$/.test(y.direction || '');
+    })[0];
+    if (!target) return;
+    target.sender.track = t.sender.track;
+    t.sender.track = null;
+    target.direction = 'sendrecv';
+    target.sender.replaceTrack(target.sender.track).catch(function (e) {
+      console.error('[LHMs] replaceTrack impossible:', String(e && e.message || e));
+    });
+    t.stop();
+    self._tx = self._tx.filter(function (y) { return y !== t; });
+  });
 };
 MsPeerConnection.prototype.addIceCandidate = function (candidate) {
   if (!candidate) return Promise.resolve();
@@ -413,3 +443,5 @@ module.exports = {
   //              rtcSignal(id, data) | rtcState(id, message)
   onEvent: function (cb) { pageCb = cb; listenEvents(); }
 };
+
+});
