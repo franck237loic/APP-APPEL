@@ -4074,9 +4074,22 @@ wss.on("connection", (ws) => {
               existingUser.ws && existingUser.ws.readyState === WebSocket.OPEN
                 ? existingUser.ws
                 : null;
-            const isHijackAttempt = !!(liveSocket && liveSocket !== ws);
+            // Un socket qui a déjà raté un contrôle de heartbeat est mort en
+            // pratique (appli tuée sans close, réseau coupé) : on le traite
+            // comme une session fermée plutôt que comme une usurpation.
+            const staleSocket = !!(
+              liveSocket && (liveSocket.missedHeartbeatIntervals || 0) >= 1
+            );
+            const isHijackAttempt = !!(liveSocket && !staleSocket && liveSocket !== ws);
 
             if (!isHijackAttempt) {
+              if (staleSocket && liveSocket !== ws) {
+                console.warn(
+                  `🔌 Socket fantôme détecté pour ${userId} (heartbeat raté) : fermeture puis ré-émission d'un token neuf`,
+                );
+                liveSocket.userId = null;
+                liveSocket.terminate();
+              }
               const reissued = generateAuthToken(userId);
               userAuthTokens.set(userId, { token: reissued, createdAt: Date.now() });
               console.warn(
