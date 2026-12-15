@@ -3542,6 +3542,12 @@ button, [role="button"] { cursor: pointer; }
       case "video-upgrade-response":
         this.handleVideoUpgradeResponse(data);
         break;
+
+      case "boutique:missed-call-updated":
+        window.dispatchEvent(
+          new CustomEvent("boutique:missed-call-updated", { detail: data })
+        );
+        break;
     }
   };
 

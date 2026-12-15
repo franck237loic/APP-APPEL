@@ -79,6 +79,13 @@ class Boutique {
     this.nativeTexts = null;
     this.nativeInactivityTimer = null;
     this.nativeVoicesLogged = false;
+    this.faqChips = null;
+    this.currentFaq = [];
+    this.askedQuestions = [];
+    this.reportedMissedCallIds = new Set();
+    this.isClosingUnavailable = false;
+    this.unavailableAckResolver = null;
+    this.callerInactivityTimer = null;
 
     // ---- etat AGENT ----
     this.room = null;
@@ -90,6 +97,7 @@ class Boutique {
     this.responseGeneration = 0;
     this.isAnswered = false;
     this.isFinished = false;
+    this.unavailableNotified = false;
     this.agentCallId = null;
     this.agentBoutiqueId = null;
     this.agentUserId = null;
@@ -154,6 +162,18 @@ class Boutique {
     this.hangupButton.addEventListener("click", () => this.hangup());
     this.speakButton.addEventListener("click", () => this.startQuestionRecognition());
 
+    this.faqChips = document.getElementById("boutique-faq-chips");
+    if (this.faqChips) {
+      this.faqChips.addEventListener("click", (event) => {
+        const chip = event.target.closest("button[data-faq-id]");
+        if (!chip || this.noticeEnded || this.aminaAnswered || this.isClosingUnavailable) return;
+        const faqItem = this.currentFaq.find((item) => item.id === chip.dataset.faqId);
+        if (faqItem) this.respondWithFaq(faqItem, faqItem.label || chip.textContent);
+      });
+    }
+
+    this.initMissedCallsJournal();
+
     this.keypad.addEventListener("click", (event) => {
       const target = event.target.closest("button[data-response]");
       if (!target || this.noticeEnded || this.aminaAnswered) return;
@@ -206,11 +226,31 @@ class Boutique {
       horaires: document.getElementById("boutique-texte-horaires"),
       adresse: document.getElementById("boutique-texte-adresse"),
       repli: document.getElementById("boutique-texte-repli"),
+      indisponible: document.getElementById("boutique-texte-indisponible"),
     };
+    this.editorVoix = document.getElementById("boutique-voix-select");
     this.editorStatus = document.getElementById("boutique-config-status");
+    this.editorFaqList = document.getElementById("boutique-faq-list");
+    this.editorFaqAdd = document.getElementById("boutique-faq-add");
     this.editorLoadedFor = null;
+    this.editorFaq = [];
     document.getElementById("btn-boutique-config-save")
       .addEventListener("click", () => this.saveBoutiqueTextes());
+
+    this.editorCard.querySelectorAll("[data-editor-preview]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const key = button.getAttribute("data-editor-preview");
+        const field = this.editorFields[key];
+        this.previewEditorText(field ? field.value : "", key);
+      });
+    });
+    if (this.editorFaqAdd) {
+      this.editorFaqAdd.addEventListener("click", () => {
+        if (this.editorFaq.length >= 5) return;
+        this.editorFaq.push({ id: "", label: "", motsClesText: "", reponse: "" });
+        this.renderEditorFaq();
+      });
+    }
 
     // Surveillance legere de l'identifiant connecte : la carte n'apparait que
     // pour un identifiant BOUTIQUE-* et charge ses textes une seule fois.
@@ -222,6 +262,7 @@ class Boutique {
         this.editorLoadedFor = myId;
         await this.loadBoutiqueTextes(myId);
       }
+      if (this.missedModal) await this.refreshMissedCallsVisibility();
     }, 2000);
   }
 
@@ -232,11 +273,151 @@ class Boutique {
       for (const [type, field] of Object.entries(this.editorFields)) {
         field.value = textes[type] || "";
       }
+      if (this.editorVoix) {
+        this.editorVoix.value =
+          ["fr-FR-DeniseNeural", "fr-FR-HenriNeural"].includes(boutique.voix)
+            ? boutique.voix
+            : "fr-FR-DeniseNeural";
+      }
+      this.editorFaq = this.normalizeBoutiqueFaqList(boutique.faq).map((item) => ({
+        id: item.id,
+        label: item.label,
+        motsClesText: (item.motsCles || []).join(", "),
+        reponse: item.reponse,
+      }));
+      this.renderEditorFaq();
       if (this.editorStatus) this.editorStatus.textContent = "";
     } catch (error) {
       console.warn("Chargement des textes boutique impossible:", error);
       if (this.editorStatus) this.editorStatus.textContent = "Chargement des textes impossible.";
     }
+  }
+
+  renderEditorFaq() {
+    if (!this.editorFaqList) return;
+    this.editorFaqList.replaceChildren();
+    this.editorFaq.forEach((entry, index) => {
+      const card = document.createElement("div");
+      card.className = "boutique-editor-faq-item";
+
+      const head = document.createElement("div");
+      head.className = "boutique-editor-faq-head";
+      const title = document.createElement("strong");
+      title.textContent = `Question ${index + 1}`;
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "boutique-editor-faq-remove";
+      remove.textContent = "Supprimer";
+      remove.addEventListener("click", () => {
+        this.editorFaq.splice(index, 1);
+        this.renderEditorFaq();
+      });
+      head.append(title, remove);
+
+      const labelField = document.createElement("input");
+      labelField.type = "text";
+      labelField.maxLength = 40;
+      labelField.placeholder = "Bouton / titre (ex. Livraison)";
+      labelField.value = entry.label;
+      labelField.addEventListener("input", () => { entry.label = labelField.value; });
+
+      const keywordsField = document.createElement("input");
+      keywordsField.type = "text";
+      keywordsField.placeholder = "Mots-clés séparés par des virgules";
+      keywordsField.value = entry.motsClesText;
+      keywordsField.addEventListener("input", () => { entry.motsClesText = keywordsField.value; });
+
+      const answerField = document.createElement("textarea");
+      answerField.rows = 2;
+      answerField.maxLength = 300;
+      answerField.placeholder = "Réponse lue à voix haute";
+      answerField.value = entry.reponse;
+      answerField.addEventListener("input", () => { entry.reponse = answerField.value; });
+
+      const actions = document.createElement("div");
+      actions.className = "boutique-editor-faq-actions";
+      const listen = document.createElement("button");
+      listen.type = "button";
+      listen.className = "btn btn-secondary";
+      listen.textContent = "Écouter";
+      listen.addEventListener("click", () => this.previewEditorText(entry.reponse, "faq"));
+      actions.appendChild(listen);
+
+      card.append(head, labelField, keywordsField, answerField, actions);
+      this.editorFaqList.appendChild(card);
+    });
+    if (this.editorFaqAdd) this.editorFaqAdd.disabled = this.editorFaq.length >= 5;
+  }
+
+  async previewEditorText(rawText, label) {
+    const text = String(rawText || "").trim();
+    if (!text) {
+      if (this.editorStatus) this.editorStatus.textContent = "Saisissez un texte avant d'écouter.";
+      return;
+    }
+    const voix = this.editorVoix ? this.editorVoix.value : "fr-FR-DeniseNeural";
+    if (this.hasNativeTts()) {
+      try {
+        await window.TTS.speak({ text, locale: "fr-FR", rate: 1.0, cancel: true });
+      } catch (error) {
+        console.warn("Aperçu TTS natif impossible:", error);
+        if (this.editorStatus) this.editorStatus.textContent = "Lecture audio impossible sur cet appareil.";
+      }
+      return;
+    }
+    if (!window.callManager || !callManager.myId || !callManager.authToken) {
+      if (this.editorStatus) this.editorStatus.textContent = "Connectez-vous avant d'écouter.";
+      return;
+    }
+    if (this.editorStatus) this.editorStatus.textContent = "Génération de l'aperçu…";
+    try {
+      const response = await fetch(`${this.apiBaseUrl}/api/boutique-tts/preview`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${callManager.authToken}`,
+          "X-User-Id": callManager.myId,
+        },
+        body: JSON.stringify({ text, voix }),
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.error || `HTTP ${response.status}`);
+      }
+      const blob = await response.blob();
+      const audio = new Audio(URL.createObjectURL(blob));
+      audio.onended = () => {
+        if (this.editorStatus) this.editorStatus.textContent = "";
+        try { URL.revokeObjectURL(audio.src); } catch (_) {}
+      };
+      audio.onerror = () => {
+        if (this.editorStatus) this.editorStatus.textContent = "Lecture de l'aperçu impossible.";
+      };
+      await audio.play();
+      if (this.editorStatus) this.editorStatus.textContent = "Lecture en cours…";
+    } catch (error) {
+      console.warn("Aperçu TTS impossible:", error);
+      if (this.editorStatus) this.editorStatus.textContent = `Aperçu impossible : ${error.message}`;
+    }
+  }
+
+  buildEditorFaqPayload() {
+    const faq = [];
+    for (const [index, entry] of this.editorFaq.entries()) {
+      const label = String(entry.label || "").trim();
+      const reponse = String(entry.reponse || "").trim();
+      const motsCles = String(entry.motsClesText || "")
+        .split(",")
+        .map((keyword) => keyword.trim())
+        .filter(Boolean);
+      if (!label || !reponse || motsCles.length === 0) {
+        return { ok: false, error: `Question ${index + 1} : titre, mots-clés et réponse sont requis.` };
+      }
+      const item = { label, motsCles, reponse };
+      if (entry.id) item.id = entry.id;
+      faq.push(item);
+    }
+    return { ok: true, faq };
   }
 
   async saveBoutiqueTextes() {
@@ -252,8 +433,14 @@ class Boutique {
       const value = field.value.trim();
       if (value) textes[type] = value;
     }
-    if (Object.keys(textes).length === 0) {
-      if (this.editorStatus) this.editorStatus.textContent = "Aucun texte à enregistrer.";
+    const voix = this.editorVoix ? this.editorVoix.value : null;
+    const faqResult = this.buildEditorFaqPayload();
+    if (!faqResult.ok) {
+      if (this.editorStatus) this.editorStatus.textContent = faqResult.error;
+      return;
+    }
+    if (Object.keys(textes).length === 0 && !voix && !faqResult.faq.length) {
+      if (this.editorStatus) this.editorStatus.textContent = "Aucune modification à enregistrer.";
       return;
     }
 
@@ -268,19 +455,538 @@ class Boutique {
           "Authorization": `Bearer ${callManager.authToken}`,
           "X-User-Id": callManager.myId,
         },
-        body: JSON.stringify({ textes }),
+        body: JSON.stringify({
+          textes,
+          ...(voix ? { voix } : {}),
+          faq: faqResult.faq,
+        }),
       });
       if (!response.ok) {
         const error = await response.json().catch(() => ({}));
         throw new Error(error.error || `HTTP ${response.status}`);
       }
-      if (this.editorStatus) this.editorStatus.textContent = "Textes enregistrés.";
+      if (this.editorStatus) this.editorStatus.textContent = "Enregistré. La voix boutique lira ces textes dès le prochain appel.";
     } catch (error) {
       console.error("Enregistrement des textes boutique impossible:", error);
       if (this.editorStatus) this.editorStatus.textContent = `Échec : ${error.message}`;
     } finally {
       saveButton.disabled = false;
     }
+  }
+
+  // ---- FAQ dynamique, indisponibilité, appels manqués ----
+
+  normalizeBoutiqueFaqList(rawFaq) {
+    if (!Array.isArray(rawFaq)) return [];
+    return rawFaq
+      .map((item) => {
+        if (!item || typeof item !== "object") return null;
+        const id = String(item.id || "").trim();
+        const reponse = String(item.reponse || "").trim();
+        if (!id || !reponse) return null;
+        const label = String(item.label || id).trim().slice(0, 40) || id;
+        const motsCles = Array.isArray(item.motsCles)
+          ? item.motsCles.map((keyword) => String(keyword || "").trim()).filter(Boolean)
+          : [];
+        return { id, label, motsCles, reponse };
+      })
+      .filter(Boolean)
+      .slice(0, 5);
+  }
+
+  normalizeSearchText(text) {
+    return String(text || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "");
+  }
+
+  findFaqMatch(text) {
+    const normalized = this.normalizeSearchText(text);
+    if (!normalized) return null;
+    for (const item of this.currentFaq) {
+      const matched = (item.motsCles || []).some((keyword) => {
+        const cleaned = this.normalizeSearchText(keyword).trim();
+        return Boolean(cleaned) && normalized.includes(cleaned);
+      });
+      if (matched) return item;
+    }
+    return null;
+  }
+
+  renderFaqChips() {
+    if (!this.faqChips) return;
+    this.faqChips.replaceChildren();
+    this.currentFaq.forEach((item) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "boutique-faq-chip";
+      chip.dataset.faqId = item.id;
+      chip.textContent = item.label || item.id;
+      this.faqChips.appendChild(chip);
+    });
+    this.faqChips.hidden = this.faqChips.children.length === 0;
+  }
+
+  recordAskedQuestion(value) {
+    const text = String(value || "").replace(/\s+/g, " ").trim().slice(0, 80);
+    if (!text) return;
+    if (this.askedQuestions.length >= 10) this.askedQuestions.shift();
+    this.askedQuestions.push(text);
+  }
+
+  async reportMissedCallOnce(reason) {
+    if (!this.callId || this.aminaAnswered) return;
+    if (this.reportedMissedCallIds.has(this.callId)) return;
+    const token = (typeof callManager !== "undefined" && callManager.authToken) ||
+      localStorage.getItem("app_auth_token") || "";
+    const callerId = (typeof callManager !== "undefined" && callManager.myId) ||
+      localStorage.getItem("myUserID") || "";
+    if (!token || !callerId) {
+      console.warn("Signalement de l'appel manqué impossible : jeton absent");
+      return;
+    }
+    this.reportedMissedCallIds.add(this.callId);
+    try {
+      const response = await fetch(
+        `${this.apiBaseUrl}/api/boutiques/${encodeURIComponent(this.currentBoutiqueId)}/missed-calls`,
+        {
+          method: "POST",
+          keepalive: true,
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${token}`,
+            "X-User-Id": callerId,
+          },
+          body: JSON.stringify({
+            callId: this.callId,
+            reason,
+            questions: this.askedQuestions.slice(0, 10),
+          }),
+        },
+      );
+      if (!response.ok) {
+        console.warn(`Signalement de l'appel manqué refusé (HTTP ${response.status})`);
+      }
+    } catch (error) {
+      console.warn("Signalement de l'appel manqué impossible:", error);
+    }
+  }
+
+  respondWithFaq(faqItem, displayLabel) {
+    if (!faqItem || !faqItem.reponse) return;
+    if (this.aminaAnswered || this.noticeEnded || this.isClosingUnavailable) return;
+    this.recordAskedQuestion(faqItem.label || displayLabel || faqItem.id);
+    this.contact.textContent = displayLabel || faqItem.label || "Question";
+    this.contact.hidden = false;
+    this.stopCallerInactivityTimer();
+    this.stopNativeInactivityTimer();
+    if (this.nativeMode) {
+      this.stopRecognition();
+      this.disableSpeakButton();
+      this.speakLocalTts(faqItem.reponse).finally(() => this.startNativeInactivityTimer());
+      return;
+    }
+    this.stopRecognition();
+    this.updateSpeakButton();
+    if (this.answerChannel) {
+      this.answerChannel.postMessage({ type: "play-faq", faqId: faqItem.id, callId: this.callId });
+      this.startCallerInactivityTimer();
+    }
+  }
+
+  startCallerInactivityTimer() {
+    this.stopCallerInactivityTimer();
+    this.callerInactivityTimer = window.setTimeout(() => {
+      this.callerInactivityTimer = null;
+      if (this.isClosingUnavailable || this.noticeEnded || this.aminaAnswered || this.callCancelled) return;
+      this.reportMissedCallOnce("inactivity_60s");
+      this.triggerUnavailableClosure().catch((error) =>
+        console.error("Clôture pour indisponibilité impossible:", error));
+    }, 60000);
+  }
+
+  stopCallerInactivityTimer() {
+    if (this.callerInactivityTimer !== null) {
+      window.clearTimeout(this.callerInactivityTimer);
+      this.callerInactivityTimer = null;
+    }
+  }
+
+  async triggerUnavailableClosure() {
+    if (this.isClosingUnavailable || this.noticeEnded || this.aminaAnswered) return;
+    this.isClosingUnavailable = true;
+    this.stopCallerInactivityTimer();
+    this.stopNativeInactivityTimer();
+    this.stopRecognition();
+    this.disableSpeakButton();
+    this.screenBadge.textContent = "Correspondant indisponible";
+    const unavailableText = this.nativeTexts?.indisponible ||
+      "Votre correspondant est totalement indisponible pour le moment. Il vous rappellera dès que possible. Au revoir.";
+    this.contact.textContent = "Correspondant indisponible — fin de l'appel...";
+    this.contact.hidden = false;
+
+    // Stopper la sonnerie 1-1 côté boutique sans fermer l'écran boutique.
+    if (typeof window.hangUp === "function") {
+      try {
+        window.hangUp(true);
+      } catch (error) {
+        console.warn("Arrêt de la sonnerie boutique impossible:", error);
+      }
+    }
+
+    try {
+      if (this.nativeMode) {
+        this.stopLocalTts();
+        try {
+          await window.TTS.speak({ text: unavailableText, locale: "fr-FR", rate: 1.0, cancel: true });
+        } catch (_) {}
+      } else {
+        await this.playUnavailableInBrowser();
+      }
+    } finally {
+      await this.closeUnavailableCall();
+    }
+  }
+
+  playUnavailableInBrowser() {
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        if (this.unavailableAckResolver === finish) this.unavailableAckResolver = null;
+        window.clearTimeout(safetyTimer);
+        resolve();
+      };
+      const safetyTimer = window.setTimeout(finish, 12000);
+      this.unavailableAckResolver = finish;
+      try {
+        this.answerChannel.postMessage({ type: "play-unavailable", callId: this.callId });
+      } catch (error) {
+        console.warn("Commande de lecture d'indisponibilité impossible:", error);
+        finish();
+      }
+    });
+  }
+
+  async closeUnavailableCall() {
+    this.noticeEnded = true;
+    this.callCancelled = true;
+    this.stopCallerInactivityTimer();
+    this.stopNativeInactivityTimer();
+    this.stopRecognition();
+    this.stopCallTimer();
+
+    if (this.noticeStarted) {
+      await this.updateNotice("ended", true).catch((error) =>
+        console.error("Fin de l'avis boutique impossible:", error));
+    }
+
+    if (this.nativeMode) {
+      this.stopLocalTts();
+    } else {
+      if (this.answerChannel) {
+        try {
+          this.answerChannel.postMessage({ type: "hangup", callId: this.callId });
+        } catch (_) {}
+        try {
+          this.answerChannel.close();
+        } catch (_) {}
+        this.answerChannel = null;
+      }
+      this.closeAgentHost();
+      const activeLiveKit = this.livekit;
+      this.livekit = null;
+      if (activeLiveKit) {
+        await activeLiveKit.leave().catch((error) =>
+          console.error("Déconnexion LiveKit après indisponibilité impossible:", error));
+      }
+    }
+
+    this.isClosingUnavailable = false;
+    this.hideControls();
+  }
+
+  // ---- Journal des appels manqués (terminal BOUTIQUE-*) ----
+
+  initMissedCallsJournal() {
+    this.missedButton = document.getElementById("btn-boutique-missed-calls");
+    this.missedBadge = document.getElementById("badge-missed-calls");
+    this.missedModal = document.getElementById("boutique-missed-calls-modal");
+    if (!this.missedButton || !this.missedModal) return;
+    this.missedList = document.getElementById("boutique-missed-list");
+    this.missedStatus = document.getElementById("boutique-missed-status");
+    this.missedBoutiqueId = null;
+    this.missedCalls = [];
+
+    this.missedButton.addEventListener("click", () => {
+      this.openMissedCallsModal().catch((error) => {
+        console.warn("Ouverture des appels manqués impossible:", error);
+        if (this.missedStatus) this.missedStatus.textContent = "Impossible d'ouvrir les appels manqués.";
+      });
+    });
+    this.missedModal.querySelectorAll("[data-boutique-missed-close]").forEach((element) => {
+      element.addEventListener("click", () => this.closeMissedCallsModal());
+    });
+    const refresh = document.getElementById("btn-boutique-missed-refresh");
+    if (refresh) {
+      refresh.addEventListener("click", () => this.loadMissedCallsList({ markSeen: false }));
+    }
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !this.missedModal.hidden) this.closeMissedCallsModal();
+    });
+    window.addEventListener("boutique:missed-call-updated", (event) => {
+      const boutiqueId = this.missedBoutiqueId;
+      if (!boutiqueId) return;
+      const detail = event.detail || {};
+      if (detail.boutiqueId && String(detail.boutiqueId).toUpperCase() !== boutiqueId) return;
+      if (!this.missedModal.hidden) {
+        this.loadMissedCallsList({ markSeen: true, showStatus: false });
+      } else {
+        this.loadMissedCallsCount(boutiqueId);
+      }
+    });
+  }
+
+  missedCallHeaders() {
+    const token = (typeof callManager !== "undefined" && callManager.authToken) ||
+      localStorage.getItem("app_auth_token") || "";
+    return {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${token}`,
+      "X-User-Id": this.missedBoutiqueId || "",
+    };
+  }
+
+  async refreshMissedCallsVisibility() {
+    const myId = this.currentBoutiqueTerminalId();
+    if (!/^BOUTIQUE-/.test(myId)) {
+      this.missedBoutiqueId = null;
+      this.missedCalls = [];
+      this.missedButton.hidden = true;
+      this.setMissedBadge(0);
+      this.closeMissedCallsModal();
+      return;
+    }
+    if (this.missedBoutiqueId !== myId) {
+      this.missedBoutiqueId = myId;
+      this.missedCalls = [];
+      this.closeMissedCallsModal();
+      this.setMissedBadge(0);
+    }
+    this.missedButton.hidden = false;
+    await this.loadMissedCallsCount(myId);
+  }
+
+  async loadMissedCallsCount(boutiqueId) {
+    try {
+      const data = await this.fetchMissedCalls(boutiqueId);
+      if (this.missedBoutiqueId !== boutiqueId) return;
+      this.setMissedBadge(data.unseenCount);
+    } catch (error) {
+      console.warn("Chargement du compteur d'appels manqués impossible:", error);
+    }
+  }
+
+  async fetchMissedCalls(boutiqueId) {
+    const response = await fetch(
+      `${this.apiBaseUrl}/api/boutiques/${encodeURIComponent(boutiqueId)}/missed-calls?_=${Date.now()}`,
+      { cache: "no-store", headers: this.missedCallHeaders() },
+    );
+    const data = await response.json().catch(() => null);
+    if (!response.ok) throw new Error((data && data.error) || `HTTP ${response.status}`);
+    return {
+      missedCalls: Array.isArray(data?.missedCalls) ? data.missedCalls : [],
+      unseenCount: typeof data?.unseenCount === "number"
+        ? data.unseenCount
+        : (data?.missedCalls || []).filter((record) => record.seen === false).length,
+    };
+  }
+
+  async patchMissedCalls(boutiqueId, payload) {
+    const response = await fetch(
+      `${this.apiBaseUrl}/api/boutiques/${encodeURIComponent(boutiqueId)}/missed-calls`,
+      {
+        method: "PATCH",
+        cache: "no-store",
+        headers: this.missedCallHeaders(),
+        body: JSON.stringify(payload || {}),
+      },
+    );
+    const data = await response.json().catch(() => null);
+    if (!response.ok) throw new Error((data && data.error) || `HTTP ${response.status}`);
+    return data || {};
+  }
+
+  setMissedBadge(count) {
+    if (!this.missedBadge) return;
+    const value = Math.max(0, Math.floor(Number(count) || 0));
+    if (value <= 0) {
+      this.missedBadge.hidden = true;
+      this.missedBadge.textContent = "0";
+      return;
+    }
+    this.missedBadge.hidden = false;
+    this.missedBadge.textContent = value > 99 ? "99+" : String(value);
+  }
+
+  async openMissedCallsModal() {
+    if (this.missedModal.hidden === false || !this.missedBoutiqueId) return;
+    this.missedModal.hidden = false;
+    this.missedModal.setAttribute("aria-hidden", "false");
+    await this.loadMissedCallsList({ markSeen: true });
+  }
+
+  closeMissedCallsModal() {
+    if (!this.missedModal || this.missedModal.hidden) return;
+    this.missedModal.hidden = true;
+    this.missedModal.setAttribute("aria-hidden", "true");
+  }
+
+  async loadMissedCallsList(options = {}) {
+    const boutiqueId = this.missedBoutiqueId;
+    if (!boutiqueId) return;
+    if (options.showStatus !== false && this.missedStatus) {
+      this.missedStatus.textContent = "Chargement des appels manqués…";
+    }
+    try {
+      const data = await this.fetchMissedCalls(boutiqueId);
+      if (this.missedBoutiqueId !== boutiqueId) return;
+      this.missedCalls = data.missedCalls;
+      this.renderMissedCallsList(this.missedCalls);
+
+      let unseen = data.unseenCount;
+      if (options.markSeen) {
+        try {
+          await this.patchMissedCalls(boutiqueId, { action: "mark-all-seen" });
+          this.missedCalls = this.missedCalls.map((record) => ({ ...record, seen: true }));
+          unseen = 0;
+        } catch (error) {
+          console.warn("Marquage des appels manqués impossible:", error);
+        }
+      }
+      this.setMissedBadge(unseen);
+      if (this.missedStatus) {
+        this.missedStatus.textContent = this.missedCalls.length === 0
+          ? "Aucun appel manqué pour le moment."
+          : "";
+      }
+    } catch (error) {
+      console.warn("Chargement des appels manqués impossible:", error);
+      if (this.missedStatus) this.missedStatus.textContent = "Impossible de charger les appels manqués.";
+    }
+  }
+
+  missedCallReasonLabel(reason) {
+    switch (reason) {
+      case "inactivity_60s": return "Indisponible après 60 s";
+      case "caller_hangup": return "Raccroché avant réponse";
+      case "boutique_refused": return "Refusé par la boutique";
+      case "boutique_offline": return "Boutique hors ligne";
+      default: return "Appel non abouti";
+    }
+  }
+
+  renderMissedCallsList(records) {
+    if (!this.missedList) return;
+    this.missedList.replaceChildren();
+    const items = Array.isArray(records) ? records : [];
+    if (items.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "boutique-missed-empty";
+      empty.textContent = "Aucun appel manqué pour le moment.";
+      this.missedList.appendChild(empty);
+      return;
+    }
+    items.forEach((record) => this.missedList.appendChild(this.createMissedCallItem(record)));
+  }
+
+  createMissedCallItem(record) {
+    const item = document.createElement("article");
+    item.className = "boutique-missed-item";
+
+    const meta = document.createElement("div");
+    meta.className = "boutique-missed-meta";
+    const caller = document.createElement("span");
+    caller.className = "boutique-missed-caller";
+    caller.textContent = `ID appelant : ${record.callerId || "Inconnu"}`;
+    const date = document.createElement("span");
+    date.textContent = record.createdAt
+      ? new Date(record.createdAt).toLocaleString("fr-FR")
+      : "Date inconnue";
+    meta.append(caller, date);
+
+    const reason = document.createElement("div");
+    reason.className = "boutique-missed-reason";
+    reason.textContent = `Motif : ${this.missedCallReasonLabel(record.reason)}`;
+    item.append(meta, reason);
+
+    const questions = (Array.isArray(record.questions) ? record.questions : [])
+      .filter((question) => typeof question === "string" && question.trim());
+    if (questions.length > 0) {
+      const questionsLabel = document.createElement("div");
+      questionsLabel.className = "boutique-missed-reason";
+      questionsLabel.textContent = "Questions posées :";
+      const questionsList = document.createElement("ul");
+      questionsList.className = "boutique-missed-questions";
+      questions.slice(0, 10).forEach((question) => {
+        const li = document.createElement("li");
+        li.textContent = question.trim();
+        questionsList.appendChild(li);
+      });
+      item.append(questionsLabel, questionsList);
+    }
+
+    const foot = document.createElement("div");
+    foot.className = "boutique-missed-item-foot";
+    const status = document.createElement("span");
+    status.className = `boutique-missed-status ${record.calledBack ? "is-called-back" : "is-pending"}`;
+    status.textContent = record.calledBack ? "Rappelé" : "À rappeler";
+
+    const callbackButton = document.createElement("button");
+    callbackButton.type = "button";
+    callbackButton.className = "btn btn-primary boutique-missed-callback";
+    callbackButton.textContent = "Rappeler";
+    callbackButton.disabled = !record.callId || !record.callerId;
+    callbackButton.addEventListener("click", () => this.handleMissedCallCallback(record));
+    foot.append(status, callbackButton);
+    item.appendChild(foot);
+    return item;
+  }
+
+  async handleMissedCallCallback(record) {
+    if (!record || !record.callId || !record.callerId) return;
+    const boutiqueId = this.missedBoutiqueId;
+    if (!boutiqueId) return;
+    const patchPromise = this.patchMissedCalls(boutiqueId, {
+      action: "mark-called-back",
+      callId: record.callId,
+    }).catch((error) => {
+      console.warn("Mise à jour de l'appel rappelé impossible:", error);
+    });
+
+    this.closeMissedCallsModal();
+    const input = document.getElementById("target-id-input");
+    if (input) {
+      input.value = record.callerId;
+      try {
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      } catch (_) {}
+    }
+    const manager = window.callManager;
+    if (manager && typeof manager.makeCall === "function") {
+      Promise.resolve(manager.makeCall(false)).catch((error) =>
+        console.error("Rappel de l'appel manqué impossible:", error));
+    } else if (typeof window.makeCall === "function") {
+      Promise.resolve(window.makeCall(false)).catch((error) =>
+        console.error("Rappel de l'appel manqué impossible:", error));
+    }
+
+    await patchPromise;
+    this.missedCalls = this.missedCalls.map((item) =>
+      item.callId === record.callId ? { ...item, seen: true, calledBack: true } : item);
+    this.loadMissedCallsCount(boutiqueId);
   }
 
   hasNativeTts() {
@@ -330,10 +1036,10 @@ class Boutique {
     this.stopNativeInactivityTimer();
     this.nativeInactivityTimer = window.setTimeout(() => {
       this.nativeInactivityTimer = null;
-      this.stopLocalTts();
-      this.stopRecognition();
-      this.stopCallTimer();
-      this.hideControls();
+      if (this.isClosingUnavailable || this.noticeEnded || this.aminaAnswered || this.callCancelled) return;
+      this.reportMissedCallOnce("inactivity_60s");
+      this.triggerUnavailableClosure().catch((error) =>
+        console.error("Clôture pour indisponibilité impossible:", error));
     }, 60000);
   }
 
@@ -393,12 +1099,17 @@ class Boutique {
     this.noticeEnded = false;
     this.aminaAnswered = false;
     this.callCancelled = false;
+    this.isClosingUnavailable = false;
+    this.askedQuestions = [];
     this.nativeMode = this.hasNativeTts();
+    this.callId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
     try {
       const boutique = await this.fetchBoutique(normalizedBoutiqueId);
       this.showScreen(boutique);
       this.hangupButton.hidden = false;
+      this.currentFaq = this.normalizeBoutiqueFaqList(boutique.faq);
+      this.renderFaqChips();
       const fallbackTexts = BOUTIQUE_TTS_FALLBACK[normalizedBoutiqueId]?.textes || {};
       this.nativeTexts = {
         ...fallbackTexts,
@@ -419,13 +1130,21 @@ class Boutique {
         throw new Error("Connectez-vous au serveur local avant l'appel boutique.");
       }
 
-      this.callId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
       this.openAgentHost();
       this.answerChannel = new BroadcastChannel(`boutique-${this.callId}`);
       this.answerChannel.onmessage = (event) => {
         if (event.data?.callId !== this.callId) return;
         if (event.data.type === "salutation-ended") {
           this.showSpeakButton();
+          this.startCallerInactivityTimer();
+        } else if (event.data.type === "response-ended") {
+          this.startCallerInactivityTimer();
+        } else if (event.data.type === "unavailable-ended") {
+          if (this.unavailableAckResolver) {
+            const resolver = this.unavailableAckResolver;
+            this.unavailableAckResolver = null;
+            resolver();
+          }
         } else if (event.data.type === "answer") {
           this.transitionToHuman().catch((error) => console.error("Bascule vers Amina impossible:", error));
         }
@@ -523,8 +1242,13 @@ class Boutique {
   }
 
   async hangup() {
+    if (this.isClosingUnavailable) return;
+    if (!this.aminaAnswered) {
+      this.reportMissedCallOnce("caller_hangup");
+    }
     this.callCancelled = true;
     this.noticeEnded = true;
+    this.stopCallerInactivityTimer();
     this.stopRecognition();
     this.updateSpeakButton();
     if (this.nativeMode) {
@@ -559,6 +1283,7 @@ class Boutique {
   hideControls() {
     this.stopCallTimer();
     this.stopNoticePolling();
+    this.stopCallerInactivityTimer();
     this.interactiveZone.hidden = true;
     this.hangupButton.hidden = true;
     this.keypad.hidden = true;
@@ -607,6 +1332,7 @@ class Boutique {
     if (this.noticeEnded) return;
     this.noticeEnded = true;
     this.callCancelled = true;
+    this.stopCallerInactivityTimer();
     if (this.nativeMode) {
       this.stopLocalTts();
       this.stopNativeInactivityTimer();
@@ -827,15 +1553,21 @@ class Boutique {
       this.showNoTranscript();
       return;
     }
-    if (this.aminaAnswered || this.noticeEnded) return;
+    if (this.aminaAnswered || this.noticeEnded || this.isClosingUnavailable) return;
     this.disableSpeakButton();
     this.contact.textContent = phrase;
     this.contact.hidden = false;
 
-    const normalized = phrase
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "");
+    const faqItem = this.findFaqMatch(phrase);
+    if (faqItem) {
+      this.stopRecognition();
+      this.updateSpeakButton();
+      this.respondWithFaq(faqItem, phrase);
+      return;
+    }
+    this.recordAskedQuestion(phrase);
+
+    const normalized = this.normalizeSearchText(phrase);
     const response = ["ouvert", "horaire", "heure"].some((keyword) => normalized.includes(keyword))
       ? "hours"
       : normalized.includes("adresse") || /\bou\b/.test(normalized)
@@ -851,6 +1583,7 @@ class Boutique {
       this.speakLocalTts(this.nativeTexts[type]).finally(() => this.startNativeInactivityTimer());
     } else if (this.answerChannel) {
       this.answerChannel.postMessage({ type: "question-result", response, callId: this.callId });
+      this.startCallerInactivityTimer();
     }
     this.stopRecognition();
     this.updateSpeakButton();
@@ -939,6 +1672,16 @@ class Boutique {
           status.textContent = "Amina décroche…";
         } else if (event.data.type === "hangup") {
           this.finishAgentCall().catch((error) => this.failAgentCall(error));
+        } else if (event.data.type === "play-unavailable") {
+          this.playUnavailable().catch((error) => {
+            console.error("Lecture du message d'indisponibilité impossible:", error);
+            this.notifyUnavailableEnded();
+          });
+        } else if (event.data.type === "play-faq" && !this.isAnswered && !this.isFinished) {
+          this.startFaqResponse(String(event.data.faqId || "")).catch((error) => {
+            console.error("Lecture FAQ impossible:", error);
+            this.notifyResponseEnded();
+          });
         } else if (
           event.data.type === "question-result" &&
           !this.isAnswered &&
@@ -987,10 +1730,10 @@ class Boutique {
     }
   }
 
-  async playAudio(type, onEnded, generation, predecodedBuffer) {
-    if (this.isAnswered || this.isFinished) return;
+  async playAudio(type, onEnded, generation, predecodedBuffer, options = {}) {
+    if (!options.force && (this.isAnswered || this.isFinished)) return;
 
-    const audioBuffer = predecodedBuffer || await this.decodeAudio(type);
+    const audioBuffer = predecodedBuffer || await this.decodeAudio(type, options.faqId);
     if (this.isAnswered || this.isFinished || (generation !== undefined && generation !== this.responseGeneration)) return;
 
     const source = this.audioContext.createBufferSource();
@@ -1003,6 +1746,7 @@ class Boutique {
       destination,
       track: destination.stream.getAudioTracks()[0],
       onEnded,
+      force: options.force === true,
     };
     this.activePlayback = playback;
 
@@ -1023,6 +1767,69 @@ class Boutique {
     this.statusEl.textContent = type === "salutation" ? "La voix boutique salue." : "La voix boutique répond.";
   }
 
+  async startFaqResponse(faqId) {
+    if (this.isAnswered || this.isFinished || !faqId) return;
+    this.stopInactivityTimer();
+    await this.stopActivePlayback();
+
+    const generation = ++this.responseGeneration;
+    let audioBuffer = null;
+    try {
+      audioBuffer = await this.decodeAudio("faq", faqId);
+    } catch (error) {
+      // FAQ sans voix disponible : repli non bloquant.
+      console.warn(`FAQ ${faqId} indisponible (repli non bloquant):`, error);
+      this.notifyResponseEnded();
+      return;
+    }
+    await this.playAudio("faq", () => this.notifyResponseEnded(), generation, audioBuffer);
+  }
+
+  notifyResponseEnded() {
+    if (!this.agentAnswerChannel) return;
+    try {
+      this.agentAnswerChannel.postMessage({ type: "response-ended", callId: this.agentCallId });
+    } catch (_) {}
+  }
+
+  notifyUnavailableEnded() {
+    if (this.unavailableNotified) return;
+    this.unavailableNotified = true;
+    if (!this.agentAnswerChannel) return;
+    try {
+      this.agentAnswerChannel.postMessage({ type: "unavailable-ended", callId: this.agentCallId });
+    } catch (_) {}
+  }
+
+  async playUnavailable() {
+    if (this.isFinished) return;
+    this.unavailableNotified = false;
+    this.isAnswered = true;
+    this.stopInactivityTimer();
+    this.stopAgentNoticePolling();
+    await this.stopActivePlayback();
+
+    const generation = ++this.responseGeneration;
+    let audioBuffer = null;
+    try {
+      audioBuffer = await this.decodeAudio("indisponible");
+    } catch (error) {
+      // TTS 503 + WAV de repli absent : on ne bloque pas la clôture.
+      console.warn("Aucune voix disponible pour le message d'indisponibilité:", error);
+      this.notifyUnavailableEnded();
+      return;
+    }
+
+    if (this.isFinished || !audioBuffer) {
+      this.notifyUnavailableEnded();
+      return;
+    }
+
+    await this.playAudio("indisponible", () => this.notifyUnavailableEnded(), generation, audioBuffer, {
+      force: true,
+    });
+  }
+
   async startResponse(response) {
     if (this.isAnswered || this.isFinished) return;
     this.stopInactivityTimer();
@@ -1036,34 +1843,40 @@ class Boutique {
         : response === "salutation"
           ? "salutation"
           : "repli";
-    await this.playAudio(type, () => this.startInactivityTimer(), generation);
+    await this.playAudio(type, () => {
+      this.notifyResponseEnded();
+      this.startInactivityTimer();
+    }, generation);
   }
 
   async preloadAudio(type) {
     return this.decodeAudio(type);
   }
 
-  async decodeAudio(type) {
-    if (this.agentAudioCache.has(type)) return this.agentAudioCache.get(type);
+  async decodeAudio(type, faqId) {
+    const cacheKey = type === "faq" ? `faq:${faqId}` : type;
+    if (this.agentAudioCache.has(cacheKey)) return this.agentAudioCache.get(cacheKey);
 
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 5000);
     try {
+      const faqQuery = type === "faq" ? `&faqId=${encodeURIComponent(faqId || "")}` : "";
       const response = await fetch(
-        `${this.apiBaseUrl}/api/boutique-tts?boutiqueId=${encodeURIComponent(this.agentBoutiqueId)}&type=${encodeURIComponent(type)}`,
+        `${this.apiBaseUrl}/api/boutique-tts?boutiqueId=${encodeURIComponent(this.agentBoutiqueId)}&type=${encodeURIComponent(type)}${faqQuery}`,
         { signal: controller.signal },
       );
       if (!response.ok) throw new Error(`TTS HTTP ${response.status}`);
       const audioBuffer = await this.audioContext.decodeAudioData(await response.arrayBuffer());
-      this.agentAudioCache.set(type, audioBuffer);
+      this.agentAudioCache.set(cacheKey, audioBuffer);
       return audioBuffer;
     } catch (error) {
       console.warn(`TTS boutique indisponible pour ${type}, repli WAV:`, error);
+      if (type === "faq") throw error;
       const fallbackFile = this.agentAudioFiles[type] || `audio/boutique-${type}.wav`;
       const response = await fetch(fallbackFile);
       if (!response.ok) throw new Error(`Lecture du fichier audio impossible (HTTP ${response.status})`);
       const audioBuffer = await this.audioContext.decodeAudioData(await response.arrayBuffer());
-      this.agentAudioCache.set(type, audioBuffer);
+      this.agentAudioCache.set(cacheKey, audioBuffer);
       return audioBuffer;
     } finally {
       window.clearTimeout(timeout);
@@ -1074,7 +1887,7 @@ class Boutique {
     if (this.activePlayback !== playback) return;
     this.activePlayback = null;
     await this.releasePlayback(playback, true);
-    if (!this.isAnswered && !this.isFinished && typeof playback.onEnded === "function") {
+    if ((!this.isAnswered || playback.force) && !this.isFinished && typeof playback.onEnded === "function") {
       await playback.onEnded();
     }
   }
@@ -1106,6 +1919,8 @@ class Boutique {
 
   startInactivityTimer() {
     this.stopInactivityTimer();
+    // Filet de sécurité : l'appelant pilote la clôture à 60 s (message
+    // play-unavailable) ; l'agent ne coupe qu'après, si l'appelant a disparu.
     this.inactivityTimer = window.setTimeout(async () => {
       this.inactivityTimer = null;
       if (this.isAnswered || this.isFinished) return;
@@ -1115,7 +1930,7 @@ class Boutique {
       } catch (error) {
         await this.failAgentCall(error);
       }
-    }, 60000);
+    }, 75000);
   }
 
   stopInactivityTimer() {

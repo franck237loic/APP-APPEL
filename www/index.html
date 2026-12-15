@@ -254,6 +254,249 @@
       font-size: 13px;
     }
 
+    /* Chips FAQ de l'ecran d'appel boutique */
+    #boutique-faq-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: center;
+    }
+
+    #boutique-faq-chips[hidden] {
+      display: none;
+    }
+
+    .boutique-faq-chip {
+      padding: 8px 14px;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+      color: inherit;
+      font: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .boutique-faq-chip:active {
+      background: rgba(255, 255, 255, 0.25);
+    }
+
+    /* Editeur : champs avec apercu, voix, FAQ dynamique */
+    .boutique-editor-field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .boutique-editor-field-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 14px;
+      font-weight: 600;
+    }
+
+    .boutique-editor-preview {
+      padding: 4px 10px;
+      border: 1px solid var(--border, #d8dee6);
+      border-radius: 999px;
+      background: var(--surface, #fff);
+      color: var(--text, #16222e);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    #boutique-editor-card select {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border, #d8dee6);
+      border-radius: 10px;
+      font: inherit;
+      background: var(--surface, #fff);
+      color: var(--text, #16222e);
+    }
+
+    .boutique-editor-faq-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+    }
+
+    .boutique-editor-faq-item {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 10px 12px;
+      border: 1px solid var(--border, #d8dee6);
+      border-radius: 10px;
+      background: var(--surface, #fff);
+    }
+
+    .boutique-editor-faq-item input,
+    .boutique-editor-faq-item textarea {
+      width: 100%;
+      resize: vertical;
+      padding: 8px 10px;
+      border: 1px solid var(--border, #d8dee6);
+      border-radius: 8px;
+      font: inherit;
+      font-weight: 400;
+      background: var(--bg, #f4f6f9);
+      color: var(--text, #16222e);
+    }
+
+    .boutique-editor-faq-remove {
+      padding: 3px 10px;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: #c0392b;
+      font: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .boutique-editor-faq-actions {
+      display: flex;
+      justify-content: flex-end;
+    }
+
+    /* Journal des appels manques */
+    #btn-boutique-missed-calls {
+      position: relative;
+    }
+
+    #badge-missed-calls {
+      position: absolute;
+      top: -6px;
+      right: -6px;
+      min-width: 20px;
+      height: 20px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: #e74c3c;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 20px;
+      text-align: center;
+    }
+
+    #badge-missed-calls[hidden] {
+      display: none;
+    }
+
+    #boutique-missed-calls-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 1200;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(10, 18, 28, 0.55);
+    }
+
+    #boutique-missed-calls-modal[hidden] {
+      display: none;
+    }
+
+    .boutique-missed-panel {
+      width: min(420px, 100%);
+      max-height: 80vh;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding: 16px;
+      border-radius: 14px;
+      background: var(--surface, #fff);
+      color: var(--text, #16222e);
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+    }
+
+    .boutique-missed-panel header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    #boutique-missed-list {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .boutique-missed-item {
+      padding: 10px 12px;
+      border: 1px solid var(--border, #d8dee6);
+      border-radius: 10px;
+      font-size: 13px;
+    }
+
+    .boutique-missed-item.is-called-back {
+      opacity: 0.55;
+    }
+
+    .boutique-missed-meta {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+      opacity: 0.75;
+    }
+
+    .boutique-missed-caller {
+      font-weight: 700;
+      margin-top: 2px;
+    }
+
+    .boutique-missed-reason {
+      font-size: 12px;
+      opacity: 0.85;
+    }
+
+    .boutique-missed-questions {
+      margin: 6px 0 0;
+      padding-left: 16px;
+      font-size: 12px;
+    }
+
+    .boutique-missed-item-foot {
+      display: flex;
+      justify-content: flex-end;
+      margin-top: 6px;
+    }
+
+    .boutique-missed-status {
+      font-size: 11px;
+      font-weight: 700;
+    }
+
+    .boutique-missed-status.is-pending {
+      color: #e67e22;
+    }
+
+    .boutique-missed-empty {
+      padding: 16px 0;
+      text-align: center;
+      font-size: 13px;
+      opacity: 0.7;
+    }
+
+    #boutique-missed-status {
+      min-height: 1.2em;
+      font-size: 12px;
+    }
+
     @media (max-height: 620px) {
       #boutique-call-screen {
         padding-top: env(safe-area-inset-top, 20px);
@@ -304,14 +547,54 @@
       <p class="eyebrow">Ma boutique</p>
       <h2>Personnaliser mes textes</h2>
       <div class="boutique-editor-fields">
-        <label>Salutation<textarea id="boutique-texte-salutation" maxlength="500" rows="3" placeholder="Bonjour, vous appelez..."></textarea></label>
-        <label>Horaires<textarea id="boutique-texte-horaires" maxlength="500" rows="2" placeholder="Nous sommes ouverts..."></textarea></label>
-        <label>Adresse<textarea id="boutique-texte-adresse" maxlength="500" rows="2" placeholder="Nous sommes situés..."></textarea></label>
-        <label>Réponse par défaut<textarea id="boutique-texte-repli" maxlength="500" rows="2" placeholder="Je peux uniquement vous renseigner sur..."></textarea></label>
+        <div class="boutique-editor-field">
+          <div class="boutique-editor-field-head"><span>Salutation</span><button type="button" class="boutique-editor-preview" data-editor-preview="salutation">Écouter</button></div>
+          <textarea id="boutique-texte-salutation" maxlength="500" rows="3" placeholder="Bonjour, vous appelez..."></textarea>
+        </div>
+        <div class="boutique-editor-field">
+          <div class="boutique-editor-field-head"><span>Horaires</span><button type="button" class="boutique-editor-preview" data-editor-preview="horaires">Écouter</button></div>
+          <textarea id="boutique-texte-horaires" maxlength="500" rows="2" placeholder="Nous sommes ouverts..."></textarea>
+        </div>
+        <div class="boutique-editor-field">
+          <div class="boutique-editor-field-head"><span>Adresse</span><button type="button" class="boutique-editor-preview" data-editor-preview="adresse">Écouter</button></div>
+          <textarea id="boutique-texte-adresse" maxlength="500" rows="2" placeholder="Nous sommes situés..."></textarea>
+        </div>
+        <div class="boutique-editor-field">
+          <div class="boutique-editor-field-head"><span>Réponse par défaut</span><button type="button" class="boutique-editor-preview" data-editor-preview="repli">Écouter</button></div>
+          <textarea id="boutique-texte-repli" maxlength="500" rows="2" placeholder="Je peux uniquement vous renseigner sur..."></textarea>
+        </div>
+        <div class="boutique-editor-field">
+          <div class="boutique-editor-field-head"><span>Message d'indisponibilité (après 60 s sans réponse)</span><button type="button" class="boutique-editor-preview" data-editor-preview="indisponible">Écouter</button></div>
+          <textarea id="boutique-texte-indisponible" maxlength="500" rows="2" placeholder="Je suis désolé, personne n'est disponible pour le moment..."></textarea>
+        </div>
+        <label>Voix de l'assistante
+          <select id="boutique-voix-select">
+            <option value="fr-FR-DeniseNeural">Denise (féminine)</option>
+            <option value="fr-FR-HenriNeural">Henri (masculine)</option>
+          </select>
+        </label>
+        <div class="boutique-editor-field">
+          <div class="boutique-editor-field-head"><span>Questions fréquentes (max 5)</span><button id="boutique-faq-add" type="button" class="boutique-editor-preview">Ajouter</button></div>
+          <div id="boutique-faq-list"></div>
+        </div>
       </div>
-      <div class="actions"><button id="btn-boutique-config-save" class="btn btn-primary" type="button"><i class="fa-solid fa-floppy-disk"></i> Enregistrer</button></div>
+      <div class="actions">
+        <button id="btn-boutique-missed-calls" class="btn btn-secondary" type="button"><i class="fa-solid fa-phone-missed"></i> Appels manqués<span id="badge-missed-calls" hidden>0</span></button>
+        <button id="btn-boutique-config-save" class="btn btn-primary" type="button"><i class="fa-solid fa-floppy-disk"></i> Enregistrer</button>
+      </div>
       <p id="boutique-config-status" role="status" aria-live="polite"></p>
     </section>
+    <div id="boutique-missed-calls-modal" hidden role="dialog" aria-modal="true" aria-label="Appels manqués">
+      <div class="boutique-missed-panel">
+        <header>
+          <h2>Appels manqués</h2>
+          <button type="button" class="btn btn-secondary" data-boutique-missed-close>Fermer</button>
+        </header>
+        <p id="boutique-missed-status" role="status" aria-live="polite"></p>
+        <div id="boutique-missed-list"></div>
+        <div class="actions"><button id="btn-boutique-missed-refresh" class="btn btn-secondary" type="button">Rafraîchir</button></div>
+      </div>
+    </div>
     <section class="meeting-home-section"><div><p class="eyebrow">&Eacute;changez &agrave; plusieurs</p><h2>R&eacute;unions</h2></div><div class="meeting-home-grid"><button id="btn-meeting-instant" class="meeting-home-action" type="button" onclick="startInstantMeeting()"><i class="fa-solid fa-video"></i><span>Nouvelle r&eacute;union</span><small>D&eacute;marrer tout de suite</small></button><button id="btn-meeting-join" class="meeting-home-action" type="button" onclick="showMeetingJoinView()"><i class="fa-solid fa-keyboard"></i><span>Rejoindre avec un code</span><small>Entrer dans une r&eacute;union</small></button><button id="btn-meeting-create" class="meeting-home-action" type="button" onclick="showMeetingCreateView()"><i class="fa-solid fa-calendar-plus"></i><span>Planifier</span><small>Cr&eacute;er un rendez-vous</small></button></div></section>
   </main>
 
@@ -329,6 +612,7 @@
       </div>
 
       <div id="boutique-interactive-zone" hidden>
+        <div id="boutique-faq-chips" hidden></div>
         <div id="boutique-keypad" hidden>
           <button type="button" data-response="hours" data-label="Touche 1 : Horaires"><strong>1</strong><span>Horaires</span></button>
           <button type="button" data-response="address" data-label="Touche 2 : Adresse"><strong>2</strong><span>Adresse</span></button>

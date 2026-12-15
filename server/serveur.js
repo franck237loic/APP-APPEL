@@ -3305,6 +3305,54 @@ if (!RESERVED_BOUTIQUES["BOUTIQUE-SOLEIL"]) {
   };
 }
 
+// ---- Normalisation du catalogue : voix, indisponibilité, FAQ ----
+const BOUTIQUE_ALLOWED_VOICES = ["fr-FR-DeniseNeural", "fr-FR-HenriNeural"];
+const BOUTIQUE_TEXT_MAX_LENGTH = 500;
+const BOUTIQUE_FAQ_MAX_ITEMS = 5;
+const BOUTIQUE_FAQ_LABEL_MAX_LENGTH = 40;
+const BOUTIQUE_FAQ_KEYWORDS_MAX_ITEMS = 8;
+const BOUTIQUE_FAQ_KEYWORD_MAX_LENGTH = 30;
+const BOUTIQUE_FAQ_ANSWER_MAX_LENGTH = 300;
+const DEFAULT_BOUTIQUE_UNAVAILABLE_TEXT =
+  "Votre correspondant est totalement indisponible pour le moment. Il vous rappellera dès que possible. Au revoir.";
+
+function cleanBoutiqueFaqLine(value) {
+  return String(value || "").replace(/[<>]/g, "").trim();
+}
+
+function normalizeBoutiqueFaq(rawFaq) {
+  if (!Array.isArray(rawFaq)) return [];
+  const seenIds = new Set();
+  const normalized = [];
+  for (const item of rawFaq) {
+    if (!item || typeof item !== "object" || normalized.length >= BOUTIQUE_FAQ_MAX_ITEMS) break;
+    const label = cleanBoutiqueFaqLine(item.label).slice(0, BOUTIQUE_FAQ_LABEL_MAX_LENGTH);
+    const reponse = cleanBoutiqueFaqLine(item.reponse).slice(0, BOUTIQUE_FAQ_ANSWER_MAX_LENGTH);
+    const motsCles = (Array.isArray(item.motsCles) ? item.motsCles : [])
+      .map((keyword) => cleanBoutiqueFaqLine(keyword).slice(0, BOUTIQUE_FAQ_KEYWORD_MAX_LENGTH))
+      .filter(Boolean)
+      .slice(0, BOUTIQUE_FAQ_KEYWORDS_MAX_ITEMS);
+    if (!label || !reponse || motsCles.length === 0) continue;
+    let id = cleanBoutiqueFaqLine(item.id).slice(0, 60) ||
+      `faq-${normalized.length + 1}-${Math.random().toString(36).slice(2, 8)}`;
+    while (seenIds.has(id)) id = `${id}-${Math.random().toString(36).slice(2, 6)}`;
+    seenIds.add(id);
+    normalized.push({ id, label, motsCles, reponse });
+  }
+  return normalized;
+}
+
+for (const boutique of Object.values(RESERVED_BOUTIQUES)) {
+  boutique.textes = { ...(boutique.textes || {}) };
+  if (!boutique.textes.indisponible) {
+    boutique.textes.indisponible = DEFAULT_BOUTIQUE_UNAVAILABLE_TEXT;
+  }
+  if (!BOUTIQUE_ALLOWED_VOICES.includes(boutique.voix)) {
+    boutique.voix = BOUTIQUE_ALLOWED_VOICES[0];
+  }
+  boutique.faq = normalizeBoutiqueFaq(boutique.faq);
+}
+
 app.get("/api/boutiques", (req, res) => {
   res.json(Object.values(RESERVED_BOUTIQUES));
 });
@@ -3343,19 +3391,37 @@ app.get("/api/boutique-tts", async (req, res) => {
   }
   const boutiqueId = getBoutiqueId(req.query?.boutiqueId);
   const type = String(req.query?.type || "");
-  const validTypes = ["salutation", "horaires", "adresse", "repli"];
-  if (!validTypes.includes(type)) {
+  const isFaq = type === "faq";
+  const validTypes = ["salutation", "horaires", "adresse", "repli", "indisponible"];
+  if (!isFaq && !validTypes.includes(type)) {
     return res.status(400).json({ error: "Type de texte boutique invalide" });
   }
 
   const boutique = RESERVED_BOUTIQUES[boutiqueId];
-  const text = boutique?.textes?.[type];
-  if (!boutique || !text) {
-    return res.status(404).json({ error: "Texte boutique introuvable" });
+  let text = "";
+  let faqId = "";
+  if (isFaq) {
+    faqId = String(req.query?.faqId || "").trim();
+    const faqList = Array.isArray(boutique?.faq) ? boutique.faq : [];
+    const faqItem = faqId ? faqList.find((item) => item && item.id === faqId) : null;
+    if (!boutique || !faqItem) {
+      return res.status(404).json({ error: "Question FAQ introuvable" });
+    }
+    text = faqItem.reponse;
+  } else {
+    text = boutique?.textes?.[type] ||
+      (type === "indisponible" ? DEFAULT_BOUTIQUE_UNAVAILABLE_TEXT : "");
+    if (!boutique || !text) {
+      return res.status(404).json({ error: "Texte boutique introuvable" });
+    }
   }
 
-  const voice = boutique.voix || "fr-FR-DeniseNeural";
-  const cacheKey = `${boutiqueId}:${type}:${voice}:${text}`;
+  const voice = BOUTIQUE_ALLOWED_VOICES.includes(boutique.voix)
+    ? boutique.voix
+    : BOUTIQUE_ALLOWED_VOICES[0];
+  const cacheKey = isFaq
+    ? `${boutiqueId}:faq:${faqId}:${voice}:${text}`
+    : `${boutiqueId}:${type}:${voice}:${text}`;
   let generation = boutiqueTtsCache.get(cacheKey);
   if (!generation) {
     // Une seule génération concurrente par clé : les appels simultanés
@@ -3385,6 +3451,50 @@ app.get("/api/boutique-tts", async (req, res) => {
   }
 });
 
+// Aperçu audio d'un texte (éditeur boutique) : synthèse à la demande,
+// sans toucher au cache du catalogue.
+app.post("/api/boutique-tts/preview", async (req, res) => {
+  if (!MsEdgeTTS) {
+    return res.status(503).json({ error: "Synthèse vocale temporairement indisponible" });
+  }
+  const reqUserId = String(req.headers["x-user-id"] || "");
+  const reqToken = String(req.headers["authorization"] || "").replace(/^Bearer\s+/i, "");
+  if (!reqUserId || !validateAuthToken(reqUserId, reqToken)) {
+    return res.status(403).json({ error: "Authentification invalide ou expirée" });
+  }
+
+  const voice = String(req.body?.voix || BOUTIQUE_ALLOWED_VOICES[0]).trim();
+  if (!BOUTIQUE_ALLOWED_VOICES.includes(voice)) {
+    return res.status(400).json({ error: "Voix invalide pour l'aperçu" });
+  }
+  const text = String(req.body?.text || "").replace(/[<>]/g, "").trim();
+  if (!text) {
+    return res.status(400).json({ error: "Le texte de l'aperçu ne peut pas être vide" });
+  }
+  if (text.length > BOUTIQUE_TEXT_MAX_LENGTH) {
+    return res.status(400).json({
+      error: `Le texte de l'aperçu dépasse la limite de ${BOUTIQUE_TEXT_MAX_LENGTH} caractères`,
+    });
+  }
+
+  try {
+    const buffer = await Promise.race([
+      generateBoutiqueTts(voice, text),
+      new Promise((_, reject) => {
+        setTimeout(() => reject(new Error("Délai TTS dépassé")), 7000);
+      }),
+    ]);
+    res.set({
+      "Content-Type": "audio/mpeg",
+      "Cache-Control": "no-store",
+    });
+    return res.send(buffer);
+  } catch (error) {
+    console.error("Aperçu TTS boutique impossible:", error.message);
+    return res.status(503).json({ error: "Synthèse vocale temporairement indisponible" });
+  }
+});
+
 // Personnalisation des textes par la boutique elle-même : un terminal
 // authentifié sous BOUTIQUE-* peut mettre à jour ses propres textes.
 app.post("/api/boutique-config", (req, res) => {
@@ -3404,22 +3514,64 @@ app.post("/api/boutique-config", (req, res) => {
   if (!textes || typeof textes !== "object" || Array.isArray(textes)) {
     return res.status(400).json({ error: "Champ 'textes' requis" });
   }
-  const validTypes = ["salutation", "horaires", "adresse", "repli"];
+  const validTypes = ["salutation", "horaires", "adresse", "repli", "indisponible"];
   const clean = {};
   for (const type of validTypes) {
     if (textes[type] === undefined) continue;
     const value = String(textes[type]).trim();
     if (!value) continue;
-    if (value.length > 500) {
-      return res.status(400).json({ error: `Texte '${type}' trop long (500 caractères max)` });
+    if (value.length > BOUTIQUE_TEXT_MAX_LENGTH) {
+      return res.status(400).json({ error: `Texte '${type}' trop long (${BOUTIQUE_TEXT_MAX_LENGTH} caractères max)` });
     }
     clean[type] = value;
   }
-  if (Object.keys(clean).length === 0) {
-    return res.status(400).json({ error: "Aucun texte fourni" });
+
+  // Voix TTS (optionnelle) : liste blanche de voix françaises.
+  let voix = null;
+  if (req.body?.voix !== undefined) {
+    voix = String(req.body.voix).trim();
+    if (!BOUTIQUE_ALLOWED_VOICES.includes(voix)) {
+      return res.status(400).json({ error: "Voix invalide" });
+    }
   }
 
-  boutique.textes = { ...(boutique.textes || {}), ...clean };
+  // FAQ dynamique (optionnelle) : jusqu'à 5 questions label/mots-clés/réponse.
+  let faq = null;
+  if (req.body?.faq !== undefined) {
+    if (!Array.isArray(req.body.faq)) {
+      return res.status(400).json({ error: "La FAQ doit être un tableau" });
+    }
+    if (req.body.faq.length > BOUTIQUE_FAQ_MAX_ITEMS) {
+      return res.status(400).json({ error: `La FAQ ne peut pas contenir plus de ${BOUTIQUE_FAQ_MAX_ITEMS} questions` });
+    }
+    for (const [index, item] of req.body.faq.entries()) {
+      const label = cleanBoutiqueFaqLine(item?.label);
+      const reponse = cleanBoutiqueFaqLine(item?.reponse);
+      const motsCles = (Array.isArray(item?.motsCles) ? item.motsCles : [])
+        .map((keyword) => cleanBoutiqueFaqLine(keyword));
+      if (!label || label.length > BOUTIQUE_FAQ_LABEL_MAX_LENGTH) {
+        return res.status(400).json({ error: `Question ${index + 1} : titre requis (${BOUTIQUE_FAQ_LABEL_MAX_LENGTH} caractères max)` });
+      }
+      if (motsCles.length < 1 || motsCles.length > BOUTIQUE_FAQ_KEYWORDS_MAX_ITEMS ||
+          motsCles.some((keyword) => keyword.length > BOUTIQUE_FAQ_KEYWORD_MAX_LENGTH)) {
+        return res.status(400).json({ error: `Question ${index + 1} : indiquez entre 1 et ${BOUTIQUE_FAQ_KEYWORDS_MAX_ITEMS} mots-clés (${BOUTIQUE_FAQ_KEYWORD_MAX_LENGTH} caractères max)` });
+      }
+      if (!reponse || reponse.length > BOUTIQUE_FAQ_ANSWER_MAX_LENGTH) {
+        return res.status(400).json({ error: `Question ${index + 1} : réponse vocale requise (${BOUTIQUE_FAQ_ANSWER_MAX_LENGTH} caractères max)` });
+      }
+    }
+    faq = normalizeBoutiqueFaq(req.body.faq);
+  }
+
+  if (Object.keys(clean).length === 0 && !voix && !faq) {
+    return res.status(400).json({ error: "Aucune modification fournie" });
+  }
+
+  if (Object.keys(clean).length > 0) {
+    boutique.textes = { ...(boutique.textes || {}), ...clean };
+  }
+  if (voix) boutique.voix = voix;
+  if (faq) boutique.faq = faq;
 
   // Le cache TTS est indexé par texte : on purge les entrées de la boutique
   // pour que la nouvelle formulation soit synthétisée au prochain appel.
@@ -3442,9 +3594,11 @@ app.post("/api/boutique-config", (req, res) => {
     }
     const entry = catalog.find((item) => String(item?.id || "").trim().toUpperCase() === boutiqueId);
     if (entry) {
-      entry.textes = { ...(entry.textes || {}), ...clean };
+      entry.textes = { ...(entry.textes || {}), ...boutique.textes };
+      entry.voix = boutique.voix;
+      entry.faq = boutique.faq;
     } else {
-      catalog.push({ ...boutique, textes: { ...boutique.textes } });
+      catalog.push({ ...boutique, textes: { ...boutique.textes }, faq: [...boutique.faq] });
     }
     fsConfig.writeFileSync(catalogPath, JSON.stringify(catalog, null, 2));
   } catch (error) {
@@ -3452,7 +3606,175 @@ app.post("/api/boutique-config", (req, res) => {
     // La personnalisation reste active en mémoire même si l'écriture échoue
   }
 
-  return res.json({ ok: true, boutique: { id: boutiqueId, textes: boutique.textes } });
+  // Notifier le terminal de la boutique pour rafraîchir son interface.
+  notifyBoutiqueUser(boutiqueId, { type: "boutiques-updated", boutiqueId });
+
+  return res.json({
+    ok: true,
+    boutique: { id: boutiqueId, textes: boutique.textes, voix: boutique.voix, faq: boutique.faq },
+  });
+});
+
+// =========================================================
+// APPELS MANQUÉS BOUTIQUE — journal en mémoire (Render : éphémère).
+// L'appelant signale (POST) ; la boutique consulte (GET) et met à
+// jour le statut (PATCH : mark-all-seen / mark-called-back).
+// =========================================================
+const BOUTIQUE_MISSED_CALL_REASONS = [
+  "inactivity_60s",
+  "caller_hangup",
+  "boutique_refused",
+  "boutique_offline",
+];
+const boutiqueMissedCalls = new Map(); // clé : `${boutiqueId}:${callId}`
+
+function serializeBoutiqueMissedCall(record) {
+  return {
+    callId: record.callId,
+    boutiqueId: record.boutiqueId,
+    callerId: record.callerId,
+    reason: record.reason,
+    questions: [...(record.questions || [])],
+    createdAt: record.createdAt,
+    seen: record.seen === true,
+    calledBack: record.calledBack === true,
+    calledBackAt: record.calledBackAt || null,
+  };
+}
+
+function readBoutiqueMissedCalls(boutiqueId) {
+  const records = [];
+  for (const record of boutiqueMissedCalls.values()) {
+    if (record.boutiqueId !== boutiqueId) continue;
+    records.push(serializeBoutiqueMissedCall(record));
+  }
+  records.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  return {
+    records: records.slice(0, 30),
+    unseenCount: records.filter((record) => !record.seen).length,
+  };
+}
+
+function notifyBoutiqueUser(boutiqueId, message) {
+  const target = users.get(boutiqueId);
+  const socket = target && target.ws;
+  if (socket && socket.readyState === WebSocket.OPEN) {
+    try {
+      socket.send(JSON.stringify(message));
+    } catch (error) {
+      console.warn("Notification boutique impossible:", error.message);
+    }
+  }
+}
+
+app.post("/api/boutiques/:id/missed-calls", (req, res) => {
+  const boutiqueId = getBoutiqueId(req.params?.id);
+  if (!RESERVED_BOUTIQUES[boutiqueId]) {
+    return res.status(404).json({ error: "Boutique introuvable" });
+  }
+  const reqUserId = String(req.headers["x-user-id"] || "");
+  const reqToken = String(req.headers["authorization"] || "").replace(/^Bearer\s+/i, "");
+  if (!reqUserId || !validateAuthToken(reqUserId, reqToken)) {
+    return res.status(403).json({ error: "Authentification invalide ou expirée" });
+  }
+
+  const callId = String(req.body?.callId || "").trim();
+  if (!/^[a-z0-9-]{8,60}$/i.test(callId)) {
+    return res.status(400).json({ error: "callId requis" });
+  }
+  const reason = String(req.body?.reason || "").trim();
+  if (!BOUTIQUE_MISSED_CALL_REASONS.includes(reason)) {
+    return res.status(400).json({ error: "Motif d'appel manqué invalide" });
+  }
+  let questions = [];
+  if (req.body?.questions !== undefined) {
+    if (!Array.isArray(req.body.questions)) {
+      return res.status(400).json({ error: "questions doit être un tableau" });
+    }
+    if (req.body.questions.length > 10) {
+      return res.status(400).json({ error: "Maximum 10 questions" });
+    }
+    questions = req.body.questions
+      .map((question) => String(question || "").replace(/[<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 80))
+      .filter(Boolean);
+  }
+
+  const key = `${boutiqueId}:${callId}`;
+  const existing = boutiqueMissedCalls.get(key);
+  const record = {
+    ...existing,
+    callId,
+    boutiqueId,
+    callerId: existing?.callerId || reqUserId,
+    reason,
+    questions: questions.length > 0 ? questions : existing?.questions || [],
+    createdAt: existing?.createdAt || new Date().toISOString(),
+    seen: existing?.seen === true,
+    calledBack: existing?.calledBack === true,
+    calledBackAt: existing?.calledBackAt || null,
+  };
+  boutiqueMissedCalls.set(key, record);
+
+  // Limite mémoire : 200 appels manqués par boutique maximum.
+  const boutiqueKeys = [...boutiqueMissedCalls.keys()].filter((k) => k.startsWith(`${boutiqueId}:`));
+  if (boutiqueKeys.length > 200) {
+    boutiqueKeys.slice(0, boutiqueKeys.length - 200).forEach((k) => boutiqueMissedCalls.delete(k));
+  }
+
+  notifyBoutiqueUser(boutiqueId, { type: "boutique:missed-call-updated", boutiqueId });
+  return res.json({ success: true, missedCall: serializeBoutiqueMissedCall(record) });
+});
+
+app.get("/api/boutiques/:id/missed-calls", (req, res) => {
+  const boutiqueId = getBoutiqueId(req.params?.id);
+  if (!RESERVED_BOUTIQUES[boutiqueId]) {
+    return res.status(404).json({ error: "Boutique introuvable" });
+  }
+  const reqUserId = String(req.headers["x-user-id"] || "");
+  const reqToken = String(req.headers["authorization"] || "").replace(/^Bearer\s+/i, "");
+  if (reqUserId !== boutiqueId || !validateAuthToken(reqUserId, reqToken)) {
+    return res.status(403).json({ error: "Seul le compte de la boutique peut consulter ses appels manqués" });
+  }
+  const { records, unseenCount } = readBoutiqueMissedCalls(boutiqueId);
+  return res.json({ missedCalls: records, unseenCount });
+});
+
+app.patch("/api/boutiques/:id/missed-calls", (req, res) => {
+  const boutiqueId = getBoutiqueId(req.params?.id);
+  if (!RESERVED_BOUTIQUES[boutiqueId]) {
+    return res.status(404).json({ error: "Boutique introuvable" });
+  }
+  const reqUserId = String(req.headers["x-user-id"] || "");
+  const reqToken = String(req.headers["authorization"] || "").replace(/^Bearer\s+/i, "");
+  if (reqUserId !== boutiqueId || !validateAuthToken(reqUserId, reqToken)) {
+    return res.status(403).json({ error: "Seul le compte de la boutique peut mettre à jour ses appels manqués" });
+  }
+
+  const action = String(req.body?.action || "").trim();
+  if (action === "mark-all-seen") {
+    let updated = 0;
+    for (const [key, record] of boutiqueMissedCalls.entries()) {
+      if (record.boutiqueId === boutiqueId && !record.seen) {
+        record.seen = true;
+        updated += 1;
+      }
+    }
+    return res.json({ success: true, action, updated });
+  }
+
+  if (action === "mark-called-back") {
+    const callId = String(req.body?.callId || "").trim();
+    const record = boutiqueMissedCalls.get(`${boutiqueId}:${callId}`);
+    if (!record) {
+      return res.status(404).json({ error: "Appel manqué introuvable" });
+    }
+    record.calledBack = true;
+    record.seen = true;
+    record.calledBackAt = new Date().toISOString();
+    return res.json({ success: true, action, missedCall: serializeBoutiqueMissedCall(record) });
+  }
+
+  return res.status(400).json({ error: "Action invalide" });
 });
 
 // Token LiveKit pour une room arbitraire (boutique), même signature JWT
