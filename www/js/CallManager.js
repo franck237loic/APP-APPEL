@@ -3258,6 +3258,8 @@ button, [role="button"] { cursor: pointer; }
 
     switch (action) {
       case "registered":
+        this._registerRetryDone = false;
+        this._registerRetryCount = 0;
         this.handleRegistered(data);
         this.onGroupSocketRegistered(); // GROUPE : re-jonction \u00E9ventuelle de la salle
         // R\u00C9UNION : rejouer une demande de cr\u00E9ation perdue par une coupure
@@ -3272,20 +3274,28 @@ button, [role="button"] { cursor: pointer; }
         this.showCallToast("Erreur d'inscription: " + data.reason);
         // Auto-r\u00E9paration : si le serveur refuse \u00E0 cause du token (p\u00E9rim\u00E9,
         // inconnu, apr\u00E8s red\u00E9ploiement du serveur...), on efface le token
-        // local et on retente UNE seule inscription. Le serveur, de son
-        // c\u00F4t\u00E9, r\u00E9-\u00E9met un token neuf si aucune session vivante n'existe
-        // pour ce compte. Garde anti-boucle : une seule retentative par
-        // inscription r\u00E9ussie.
-        if (!this._registerRetryDone && /token/i.test(data.reason || "")) {
-          this._registerRetryDone = true;
+        // local et on retente. Le serveur r\u00E9-\u00E9met un token neuf si aucune
+        // session vivante n'existe pour ce compte ; un socket fant\u00F4me peut
+        // rester r\u00E9f\u00E9renc\u00E9 jusqu'\u00E0 ~60 s (2 contr\u00F4les de heartbeat), d'o\u00F9
+        // plusieurs tentatives \u00E0 d\u00E9lai croissant. Garde anti-boucle :
+        // 5 retentatives max, compteur remis \u00E0 z\u00E9ro \u00E0 chaque succ\u00E8s.
+        const MAX_REGISTER_RETRIES = 5;
+        const RETRY_DELAYS_MS = [1500, 4000, 9000, 15000, 30000];
+        if (
+          /token/i.test(data.reason || "") &&
+          (this._registerRetryCount || 0) < MAX_REGISTER_RETRIES
+        ) {
+          const attempt = this._registerRetryCount || 0;
+          this._registerRetryCount = attempt + 1;
           this.authToken = null;
           try {
             localStorage.removeItem("app_auth_token");
           } catch (e) { /* stockage indisponible : ignorer */ }
-          console.warn("\uD83D\uDD01 Token local effac\u00E9, nouvelle tentative d'inscription dans 1,5 s...");
+          const delay = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)];
+          console.warn(`\uD83D\uDD01 Token local effac\u00E9, tentative ${attempt + 2}/${MAX_REGISTER_RETRIES + 1} d'inscription dans ${delay / 1000} s...`);
           setTimeout(() => {
             this.sendRegistration();
-          }, 1500);
+          }, delay);
         }
         break;
 
