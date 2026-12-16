@@ -195,7 +195,7 @@ public class LiveHost extends CordovaPlugin {
             case "guestSetCam": { LHMs.Guest g = guestById(a.optString(0, "")); if (g != null) g.camOn = a.optBoolean(1, true); cb.success(); break; }
             case "guestSetMic": { LHMs.Guest g = guestById(a.optString(0, "")); if (g != null) g.setMic(a.optBoolean(1, true)); cb.success(); break; }
             case "ms": msCall(a.optString(0, ""), a.optJSONObject(1), cb); break;
-            case "callStart": callStart(cb); break;
+            case "callStart": callStart(a, cb); break;
             case "callStop": callStopInternal(); cb.success(); break;
             case "callRoom": callRoom(a.optJSONArray(0), a.optString(1, "")); cb.success(); break;
             case "setGrid": setGrid(a.optJSONArray(0), a.optBoolean(1, false)); cb.success(); break;
@@ -976,9 +976,15 @@ public class LiveHost extends CordovaPlugin {
 
     // ================================================================== invite natif (1.9.0)
 
-    private void callStart(CallbackContext cb) {
+    // callStart([{ audioOnly: true }], cb) : micro seul (appel audio) ou micro + camera.
+    // En audioOnly la camera n'est PAS demarree : le micro (WebRTC) et la session
+    // audio n'en dependent pas, LHVideo reste au repos (aucune image produite).
+    private void callStart(JSONArray a, CallbackContext cb) {
+        boolean audioOnly = false;
+        JSONObject opts = a == null ? null : a.optJSONObject(0);
+        if (opts != null) audioOnly = opts.optBoolean("audioOnly", false);
         if (live) { cb.error("Déjà en live"); return; }
-        if (capturer == null) { cb.error("Caméra non démarrée"); return; }
+        if (!audioOnly && capturer == null) { cb.error("Caméra non démarrée"); return; }
         if (callMode) { cb.success(); return; }
         if (callStartCb != null) { cb.error("Autorisation microphone déjà en attente"); return; }
         long generation = ++callStartGeneration;
@@ -987,13 +993,13 @@ public class LiveHost extends CordovaPlugin {
             cordova.requestPermission(this, REQ_MIC, Manifest.permission.RECORD_AUDIO);
             return;
         }
-        startCallAllowed(cb, generation);
+        startCallAllowed(cb, generation, audioOnly);
     }
 
-    private void startCallAllowed(CallbackContext cb, long generation) {
+    private void startCallAllowed(CallbackContext cb, long generation, boolean audioOnly) {
         if (generation != callStartGeneration) { cb.error("Appel annulé"); return; }
         if (live) { cb.error("Déjà en live"); return; }
-        if (capturer == null) { cb.error("Caméra non démarrée"); return; }
+        if (!audioOnly && capturer == null) { cb.error("Caméra non démarrée"); return; }
         if (!cordova.hasPermission(Manifest.permission.RECORD_AUDIO)) {
             cb.error("Micro : autorisation refusée");
             return;
@@ -1002,7 +1008,7 @@ public class LiveHost extends CordovaPlugin {
         callMode = true;
         audioSessionBegin();
         updatePipParams();
-        step("appel natif : micro + caméra en marche");
+        step(audioOnly ? "appel natif : micro en marche (audio seul)" : "appel natif : micro + caméra en marche");
         cb.success();
     }
 

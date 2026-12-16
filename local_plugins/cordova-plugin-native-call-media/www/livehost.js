@@ -425,7 +425,12 @@ module.exports = {
   // 1.9.0 : invité iOS natif. callStart() apres startPreview ; callRoom(liste [{id,name,cam,mic}], monId) ;
   // msBindVideo(piste recue d'un consumer, peerId) -> sa case dans la grille native
   callAvailable: true,
-  callStart: function (ok, err) { exec(ok, err, 'LiveHost', 'callStart', []); },
+  // callStart(opts?, ok, err) : opts { audioOnly: true } = micro seul (appel audio,
+  // sans camera). Sans opts, comportement historique (micro + camera).
+  callStart: function (opts, ok, err) {
+    if (typeof opts === 'function') { err = ok; ok = opts; opts = null; }
+    exec(ok, err, 'LiveHost', 'callStart', [opts || {}]);
+  },
   callStop: function (ok, err) { exec(ok, err, 'LiveHost', 'callStop', []); },
   // 2.3.0 : chaque element de list peut porter rect: [x, y, w, h] (px 480x854) = sa case (disposition choisie)
   callRoom: function (list, me) { exec(null, null, 'LiveHost', 'callRoom', [list || [], String(me || '')]); },

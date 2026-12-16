@@ -1919,6 +1919,7 @@ button, [role="button"] { cursor: pointer; }
     this.peerConnection = null;
     this.localStream = null;
     this.nativeCallMediaActive = false;
+    this.nativeCallAudioOnly = false;
     this.nativeCallMediaStarting = null;
     this.nativeCallMediaGeneration = 0;
     this.nativeCallPreviewActive = false;
@@ -3831,6 +3832,13 @@ button, [role="button"] { cursor: pointer; }
     console.log("\uD83D\uDCF9 upgradeToVideo() d\u00E9marr\u00E9");
 
     try {
+      // MÉDIA NATIF AUDIO SEUL : upgrade vidéo non supporté (connexion native
+      // ouverte sans transceiver vidéo, caméra native non démarrée).
+      if (this.nativeCallMediaActive && this.nativeCallAudioOnly) {
+        this.showCallToast("Caméra indisponible pendant un appel audio");
+        return;
+      }
+
       const videoStream = await navigator.mediaDevices.getUserMedia({
         video: CallManager.VIDEO_CONSTRAINTS_1_1,
       });
@@ -3884,6 +3892,13 @@ button, [role="button"] { cursor: pointer; }
 
   performVideoUpgrade = async () => {
     try {
+      // MÉDIA NATIF AUDIO SEUL : upgrade vidéo non supporté (connexion native
+      // ouverte sans transceiver vidéo, caméra native non démarrée).
+      if (this.nativeCallMediaActive && this.nativeCallAudioOnly) {
+        this.showCallToast("Caméra indisponible pendant un appel audio");
+        return;
+      }
+
       const videoStream = await navigator.mediaDevices.getUserMedia({
         video: CallManager.VIDEO_CONSTRAINTS_1_1,
       });
@@ -4443,7 +4458,9 @@ button, [role="button"] { cursor: pointer; }
       return previewPromise;
     };
 
-    startNativeCallMedia = async () => {
+    // audioOnly = true : micro seul (appel audio) — la caméra n'est PAS démarrée,
+    // l'UI reste dans la WebView (le natif ne rend que l'audio).
+    startNativeCallMedia = async (audioOnly = false) => {
       if (!this.nativeCallMediaSupported()) {
         throw new Error("Le moteur vidéo natif n'est pas disponible sur cet appareil.");
       }
@@ -4470,35 +4487,41 @@ button, [role="button"] { cursor: pointer; }
         };
         try {
           ensureCurrent();
-          if (this.nativeCallPreviewStarting) {
-            await this.nativeCallPreviewStarting;
+          if (!audioOnly) {
+            if (this.nativeCallPreviewStarting) {
+              await this.nativeCallPreviewStarting;
+              ensureCurrent();
+            }
+            await new Promise((resolve, reject) => {
+              host.startPreview(this.isFrontCamera ? "user" : "environment", resolve, reject);
+            });
+            previewStarted = true;
             ensureCurrent();
           }
-          await new Promise((resolve, reject) => {
-            host.startPreview(this.isFrontCamera ? "user" : "environment", resolve, reject);
-          });
-          previewStarted = true;
-          ensureCurrent();
-          await new Promise((resolve, reject) => host.callStart(resolve, reject));
+          await new Promise((resolve, reject) =>
+            host.callStart(audioOnly ? { audioOnly: true } : undefined, resolve, reject),
+          );
           callStarted = true;
           this.nativeCallPreviewActive = false;
           ensureCurrent();
 
-          const tracks = [
-            host.msTrack("audio"),
-            host.msTrack("video"),
-          ];
+          const tracks = audioOnly
+            ? [host.msTrack("audio")]
+            : [host.msTrack("audio"), host.msTrack("video")];
           this.localStream = new window.LHMsStream(tracks);
           this.localStream._lhNative = true;
-          if (this.objet3DActif) {
+          if (!audioOnly && this.objet3DActif) {
             await new Promise((resolve, reject) => {
               host.face3d({ model: this.objet3DActif }, resolve, reject);
             });
           }
           ensureCurrent();
           this.nativeCallMediaActive = true;
-          this.setNativeCallMediaUi(true);
-          this.updateNativeCallRoom();
+          this.nativeCallAudioOnly = !!audioOnly;
+          if (!audioOnly) {
+            this.setNativeCallMediaUi(true);
+            this.updateNativeCallRoom();
+          }
           return this.localStream;
         } catch (error) {
           const cancelled = generation !== this.nativeCallMediaGeneration;
@@ -4519,7 +4542,7 @@ button, [role="button"] { cursor: pointer; }
           }
           this.nativeCallMediaActive = false;
           this.localStream = null;
-          this.setNativeCallMediaUi(false);
+          if (!audioOnly) this.setNativeCallMediaUi(false);
           if (cancelled) {
             const cancellation = new Error("Initialisation du média natif annulée.");
             cancellation.name = "AbortError";
@@ -4566,21 +4589,26 @@ button, [role="button"] { cursor: pointer; }
       }
 
       this.nativeCallMediaActive = false;
+      const wasAudioOnly = !!this.nativeCallAudioOnly;
+      this.nativeCallAudioOnly = false;
       this.nativeCallPreviewActive = false;
-      this.setNativeCallMediaUi(false);
+      if (!wasAudioOnly) this.setNativeCallMediaUi(false);
       let cleanupError = null;
       try {
         await new Promise((resolve, reject) => host.callStop(resolve, reject));
       } catch (error) {
         cleanupError = error;
       }
-      try {
-        await new Promise((resolve, reject) => host.stopPreview(resolve, reject));
-      } catch (error) {
-        if (cleanupError) {
-          console.error("Échec de l’arrêt de l’aperçu natif :", error);
-        } else {
-          cleanupError = error;
+      // Audio seul : aucun aperçu n'a été démarré, ne pas appeler stopPreview
+      if (!wasAudioOnly) {
+        try {
+          await new Promise((resolve, reject) => host.stopPreview(resolve, reject));
+        } catch (error) {
+          if (cleanupError) {
+            console.error("Échec de l’arrêt de l’aperçu natif :", error);
+          } else {
+            cleanupError = error;
+          }
         }
       }
       if (cleanupError) throw cleanupError;
@@ -4588,6 +4616,8 @@ button, [role="button"] { cursor: pointer; }
 
     updateNativeCallRoom = () => {
       if (!this.nativeCallMediaActive) return;
+      // Audio seul : pas de grille native (l'UI reste dans la WebView)
+      if (this.nativeCallAudioOnly) return;
       const host = window.cordova.plugins.liveHost;
       if (this.groupRoomId && !this.groupIsMeeting && !this.groupDowngradingToOneToOne) {
         const bounds = (element) => {
@@ -4670,17 +4700,19 @@ button, [role="button"] { cursor: pointer; }
 
   initMediaAndPeer = async (attachTracksNow = true) => {
     try {
-      const mobileVideoCall =
-        this.isVideoCall &&
+      // TOUT appel sur mobile passe par le moteur natif : vidéo (caméra) ET
+      // audio seul (micro via callStart({ audioOnly }) — la caméra n'est pas
+      // ouverte). Les appels audio ne passent plus par le WebRTC du navigateur.
+      const mobileCall =
         window.cordova &&
         (window.cordova.platformId === "android" ||
           window.cordova.platformId === "ios");
-      if (mobileVideoCall && !this.nativeCallMediaSupported()) {
-        throw new Error("Le moteur vidéo natif est indisponible sur cet appareil.");
+      if (mobileCall && !this.nativeCallMediaSupported()) {
+        throw new Error("Le moteur média natif est indisponible sur cet appareil.");
       }
       const useNativeMedia =
         this.nativeCallMediaActive ||
-        mobileVideoCall;
+        mobileCall;
       // Configuration de l'impl\u00E9mentation WebRTC
       this.activeRTC = {
         getUserMedia: (c) => navigator.mediaDevices.getUserMedia(c),
@@ -4702,7 +4734,7 @@ button, [role="button"] { cursor: pointer; }
 
       // R\u00E9utiliser localStream s'il existe d\u00E9j\u00E0 (cr\u00E9\u00E9 par startLocalPreview)
       if (useNativeMedia) {
-        await this.startNativeCallMedia();
+        await this.startNativeCallMedia(!this.isVideoCall);
         if (!this.nativeCallMediaActive) {
           throw new Error("Initialisation du média natif annulée.");
         }
@@ -5992,6 +6024,14 @@ showLocalStorageOnScreen = () => {
     // Cas 2: pas encore de cam\u00E9ra locale
     if (!this.peerConnection || !this.localStream) return;
 
+    // MÉDIA NATIF AUDIO SEUL : l'upgrade audio -> vidéo pendant l'appel
+    // demanderait de démarrer la caméra native et de renégocier une connexion
+    // native ouverte sans transceiver vidéo. Non supporté : l'appel reste audio.
+    if (this.nativeCallMediaActive && this.nativeCallAudioOnly) {
+      this.showCallToast("Caméra indisponible pendant un appel audio");
+      return;
+    }
+
     try {
       const videoStream = await navigator.mediaDevices.getUserMedia({
         video: CallManager.VIDEO_CONSTRAINTS_1_1,
@@ -6464,6 +6504,12 @@ showLocalStorageOnScreen = () => {
 
   ensureVideoBeforeScreenShare = async () => {
     console.log("[SCREEN] ensureVideoBeforeScreenShare()");
+    // MÉDIA NATIF AUDIO SEUL : pas d'upgrade caméra possible (moteur natif
+    // démarré sans caméra) — le partage d'écran est refusé dans ce cas.
+    if (this.nativeCallMediaActive && this.nativeCallAudioOnly) {
+      this.showCallToast("Partage d'écran indisponible pendant un appel audio");
+      return false;
+    }
     if (this.isVideoCall && this.localStream && this.localStream.getVideoTracks().length > 0) {
       console.log("[SCREEN] Cam\u00E9ra d\u00E9j\u00E0 active, pas besoin d'upgrade");
       return true;
@@ -7970,20 +8016,26 @@ showLocalStorageOnScreen = () => {
     const cameraDeviceId = options.cameraDeviceId || null;
     const microphoneDeviceId = options.microphoneDeviceId || null;
 
-    const mobileVideoGroup =
-      video &&
-      !this.groupIsMeeting &&
+    // Groupe sur mobile : moteur natif (vidéo, et audio seul via
+    // callStart({ audioOnly }) — la caméra n'est pas ouverte).
+    // Les réunions (groupIsMeeting) restent sur le chemin navigateur : elles
+    // passent par le SFU LiveKit (SDK web) et le plugin n'a pas de client
+    // LiveKit natif — un participant natif en mesh natif y serait isolé.
+    const mobileGroup =
       window.cordova &&
       (window.cordova.platformId === "android" ||
         window.cordova.platformId === "ios");
     const nativeGroupEligible =
-      mobileVideoGroup && !cameraDeviceId && !microphoneDeviceId;
+      mobileGroup &&
+      !this.groupIsMeeting &&
+      !cameraDeviceId &&
+      !microphoneDeviceId;
     if (nativeGroupEligible && !this.nativeCallMediaSupported()) {
-      throw new Error("Le moteur vidéo natif est indisponible pour l’appel de groupe.");
+      throw new Error("Le moteur média natif est indisponible pour l’appel de groupe.");
     }
     const useNativeMedia = nativeGroupEligible;
     if (useNativeMedia) {
-      await this.startNativeCallMedia();
+      await this.startNativeCallMedia(!video);
       if (!this.nativeCallMediaActive) {
         throw new Error("Initialisation du média natif annulée.");
       }
@@ -8069,6 +8121,13 @@ showLocalStorageOnScreen = () => {
   // Permet maintenant d'activer la cam\u00E9ra m\u00EAme dans un appel audio.
   toggleGroupCamera = async () => {
     if (!this.groupLocalStream) return;
+
+    // MÉDIA NATIF AUDIO SEUL : pas d'upgrade caméra en cours d'appel audio
+    // natif (la caméra native n'est pas démarrée, renégociation non supportée).
+    if (this.nativeCallMediaActive && this.nativeCallAudioOnly) {
+      this.showCallToast("Caméra indisponible pendant un appel audio");
+      return;
+    }
 
     const videoTrack = this.groupLocalStream.getVideoTracks()[0];
 

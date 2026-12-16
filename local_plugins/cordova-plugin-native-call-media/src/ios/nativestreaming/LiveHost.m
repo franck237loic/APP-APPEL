@@ -3610,12 +3610,17 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL)
 // Avec d'autres personnes : invités (streamer) ou appel (invité natif) -> mélange, haut-parleur, écho
 - (BOOL)withOthers { return self.callMode || [self guestSnapshot].count > 0; }
 
-// callStart() : après startPreview. Micro + annulation d'écho + haut-parleur, grille à l'écran et en PiP.
+// callStart() : après startPreview (appel vidéo) ou directement en audio seul.
+// Micro + annulation d'écho + haut-parleur, grille à l'écran et en PiP.
 // L'appel lui-même passe par la salle mediasoup (owner "main" : ma caméra, mon micro, les autres reçus).
+// callStart([{ audioOnly: true }]) : micro seul — la session caméra n'est pas requise,
+// l'audio (AVAudioEngine + mediasoup) n'en dépend pas.
 - (void)callStart:(CDVInvokedUrlCommand *)command {
+    NSDictionary *opts = [command argumentAtIndex:0 withDefault:[NSDictionary dictionary]];
+    BOOL audioOnly = [opts isKindOfClass:NSDictionary.class] && [opts[@"audioOnly"] boolValue];
     dispatch_async(dispatch_get_main_queue(), ^{
         if (self.live) { [self fail:command.callbackId message:@"Déjà en live"]; return; }
-        if (!self.session) { [self fail:command.callbackId message:@"Caméra non démarrée"]; return; }
+        if (!audioOnly && !self.session) { [self fail:command.callbackId message:@"Caméra non démarrée"]; return; }
         if (self.callMode) { [self ok:command.callbackId]; return; }
         self.callMode = YES;
         self.voiceBlocked = NO;
@@ -3630,9 +3635,11 @@ restoreUserInterfaceForPictureInPictureStopWithCompletionHandler:(void (^)(BOOL)
             return;
         }
         [self startFillerTimer];
-        if (self.pipEnabled) { if (@available(iOS 14.2, *)) self.pip.canStartPictureInPictureAutomaticallyFromInline = YES; }
+        if (!audioOnly) {
+            if (self.pipEnabled) { if (@available(iOS 14.2, *)) self.pip.canStartPictureInPictureAutomaticallyFromInline = YES; }
+        }
         [self updateMixDisplay];
-        [self emit:@"step" extra:@{ @"message": @"appel natif : micro + caméra en marche" }];
+        [self emit:@"step" extra:@{ @"message": audioOnly ? @"appel natif : micro en marche (audio seul)" : @"appel natif : micro + caméra en marche" }];
         [self ok:command.callbackId];
     });
 }
